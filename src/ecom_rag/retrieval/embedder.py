@@ -1,0 +1,178 @@
+import math
+from typing import TYPE_CHECKING, Any, Protocol
+
+import httpx
+
+from ecom_rag.config import Settings
+
+if TYPE_CHECKING:
+    from sentence_transformers import SentenceTransformer
+
+GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+
+
+class DenseEmbedder(Protocol):
+    @property
+    def dimension(self) -> int: ...
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]: ...
+
+    def embed_query(self, text: str) -> list[float]: ...
+
+
+def _l2_normalize(vector: list[float]) -> list[float]:
+    norm = math.sqrt(sum(v * v for v in vector))
+    if norm == 0.0:
+        return vector
+    return [v / norm for v in vector]
+
+
+class SentenceTransformerEmbedder:
+    def __init__(
+        self,
+        model_name: str = "BAAI/bge-m3",
+        device: str = "cpu",
+        batch_size: int = 32,
+    ) -> None:
+        self.model_name = model_name
+        self.device = device
+        self.batch_size = batch_size
+        self._model: SentenceTransformer | None = None
+
+    @property
+    def model(self) -> "SentenceTransformer":
+        if self._model is None:
+            from sentence_transformers import SentenceTransformer
+
+            self._model = SentenceTransformer(self.model_name, device=self.device)
+        return self._model
+
+    @property
+    def dimension(self) -> int:
+        dim = self.model.get_sentence_embedding_dimension()
+        if dim is None:
+            sample = self.embed_query("dimension_probe")
+            return len(sample)
+        return int(dim)
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        vectors = self.model.encode(
+            texts,
+            batch_size=self.batch_size,
+            normalize_embeddings=True,
+            show_progress_bar=False,
+        )
+        return vectors.tolist()
+
+    def embed_query(self, text: str) -> list[float]:
+        vector = self.model.encode(
+            text,
+            normalize_embeddings=True,
+            show_progress_bar=False,
+        )
+        return vector.tolist()
+
+
+class GeminiEmbedder:
+    def __init__(
+        self,
+        api_key: str | None,
+        model_name: str = "gemini-embedding-001",
+        batch_size: int = 32,
+        output_dimensionality: int | None = None,
+        base_url: str = GEMINI_API_BASE_URL,
+        timeout_seconds: float = 60.0,
+    ) -> None:
+        self.api_key = api_key
+        self.model_name = model_name.removeprefix("models/")
+        self.batch_size = min(batch_size, 100)
+        self.output_dimensionality = output_dimensionality
+        self.base_url = base_url.rstrip("/")
+        self.timeout_seconds = timeout_seconds
+        self._dimension: int | None = output_dimensionality
+
+    def _headers(self) -> dict[str, str]:
+        if not self.api_key:
+            raise ValueError("GEMINI_API_KEY is required for GeminiEmbedder")
+        return {
+            "x-goog-api-key": self.api_key,
+            "Content-Type": "application/json",
+        }
+
+    def _build_request_item(self, text: str, task_type: str) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "model": f"models/{self.model_name}",
+            "content": {"parts": [{"text": text}]},
+            "taskType": task_type,
+        }
+        if self.output_dimensionality is not None:
+            payload["outputDimensionality"] = self.output_dimensionality
+        return payload
+
+    @property
+    def dimension(self) -> int:
+        if self._dimension is None:
+            sample = self.embed_query("dimension_probe")
+            self._dimension = len(sample)
+        return self._dimension
+
+    def embed_query(self, text: str) -> list[float]:
+        url = f"{self.base_url}/models/{self.model_name}:embedContent"
+        response = httpx.post(
+            url,
+            headers=self._headers(),
+            json=self._build_request_item(text, "RETRIEVAL_QUERY"),
+            timeout=self.timeout_seconds,
+        )
+        response.raise_for_status()
+        values = [float(v) for v in response.json()["embedding"]["values"]]
+        self._dimension = len(values)
+        return _l2_normalize(values)
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        url = f"{self.base_url}/models/{self.model_name}:batchEmbedContents"
+        all_vectors: list[list[float]] = []
+        for start in range(0, len(texts), self.batch_size):
+            batch = texts[start : start + self.batch_size]
+            body = {
+                "requests": [
+                    self._build_request_item(text, "RETRIEVAL_DOCUMENT") for text in batch
+                ]
+            }
+            response = httpx.post(
+                url,
+                headers=self._headers(),
+                json=body,
+                timeout=self.timeout_seconds,
+            )
+            response.raise_for_status()
+            for item in response.json()["embeddings"]:
+                values = [float(v) for v in item["values"]]
+                self._dimension = len(values)
+                all_vectors.append(_l2_normalize(values))
+        return all_vectors
+
+
+def create_embedder(settings: Settings) -> DenseEmbedder:
+    provider = settings.embedding_provider.strip().lower()
+    if provider == "sentence_transformers":
+        return SentenceTransformerEmbedder(
+            model_name=settings.embedding_model_name,
+            device=settings.embedding_device,
+            batch_size=settings.embedding_batch_size,
+        )
+    if provider == "gemini":
+        model_name = settings.embedding_model_name
+        if model_name == "BAAI/bge-m3":
+            model_name = "gemini-embedding-001"
+        return GeminiEmbedder(
+            api_key=settings.gemini_api_key,
+            model_name=model_name,
+            batch_size=settings.embedding_batch_size,
+            output_dimensionality=settings.embedding_output_dim,
+        )
+    raise ValueError(f"Unsupported embedding provider: {settings.embedding_provider}")

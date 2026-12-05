@@ -1,0 +1,5 @@
+{
+  "chapter_pattern": "^(?:CH\\u01af\\u01a0NG|Ch\\u01b0\\u01a1ng|CHAPTER|Chapter)\\s+([IVXLCDM\\d]+)(?:[.:\\-\\s]+(.*))?$",
+  "article_pattern": "^(?:\\u0110I\\u1ec0U|\\u0110i\\u1ec1u|ARTICLE|Article)\\s+(\\d+[a-zA-Z]?)(?:[.:\\-\\s]+(.*))?$",
+  "clause_pattern": "^(?:(?:KHO\\u1ea2N|Kho\\u1ea3n|CLAUSE|Clause)\\s+)?(\\d+)\\.\\s+(.+)$"
+}

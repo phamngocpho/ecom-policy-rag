@@ -1,0 +1,4 @@
+Điều 4. Quy định hủy đơn hàng trực tuyến
+1. Người mua có quyền hủy đơn hàng ngay lập tức trên ứng dụng khi đơn hàng ở trạng thái Chờ xác nhận và chưa được người bán xác nhận chuẩn bị hàng.
+2. Khi đơn hàng đang ở trạng thái Chờ lấy hàng nhưng chưa bàn giao cho đơn vị vận chuyển, yêu cầu hủy đơn cần được người bán phản hồi trong vòng 24 giờ; quá thời hạn này hệ thống sẽ tự động chấp thuận hủy đơn.
+3. Sau khi đơn hàng đã bàn giao thành công cho đơn vị vận chuyển, người mua không thể hủy trực tiếp mà cần thực hiện quy trình từ chối nhận hàng hoặc Trả hàng Hoàn tiền theo quy định.

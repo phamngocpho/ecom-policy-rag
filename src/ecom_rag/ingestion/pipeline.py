@@ -1,0 +1,84 @@
+from pathlib import Path
+
+from pydantic import BaseModel
+
+from ecom_rag.ingestion.chunker import LegalDocumentChunker
+from ecom_rag.ingestion.loaders import SUPPORTED_EXTENSIONS, load_document
+from ecom_rag.ingestion.metadata import DocumentMetadata, PolicyChunk, RawDocument
+from ecom_rag.retrieval.embedder import DenseEmbedder
+from ecom_rag.retrieval.vector_store import QdrantVectorStore
+
+
+class IngestionSummary(BaseModel):
+    documents_processed: int = 0
+    chunks_created: int = 0
+    chunks_indexed: int = 0
+    failed_files: list[str] = []
+
+
+class IngestionPipeline:
+    def __init__(
+        self,
+        chunker: LegalDocumentChunker,
+        embedder: DenseEmbedder,
+        vector_store: QdrantVectorStore,
+    ) -> None:
+        self.chunker = chunker
+        self.embedder = embedder
+        self.vector_store = vector_store
+
+    def ingest_documents(self, documents: list[RawDocument]) -> IngestionSummary:
+        all_chunks: list[PolicyChunk] = []
+        for document in documents:
+            chunks = self.chunker.chunk_document(document)
+            all_chunks.extend(chunks)
+
+        if not all_chunks:
+            return IngestionSummary(
+                documents_processed=len(documents),
+                chunks_created=0,
+                chunks_indexed=0,
+            )
+
+        texts = [chunk.text for chunk in all_chunks]
+        vectors = self.embedder.embed_documents(texts)
+        indexed_count = self.vector_store.upsert_chunks(all_chunks, vectors)
+
+        return IngestionSummary(
+            documents_processed=len(documents),
+            chunks_created=len(all_chunks),
+            chunks_indexed=indexed_count,
+        )
+
+    def ingest_file(
+        self,
+        file_path: Path,
+        metadata: DocumentMetadata | None = None,
+    ) -> IngestionSummary:
+        document = load_document(file_path, metadata=metadata)
+        return self.ingest_documents([document])
+
+    def ingest_directory(self, directory: Path) -> IngestionSummary:
+        if not directory.exists():
+            raise FileNotFoundError(f"Directory not found: {directory}")
+
+        documents: list[RawDocument] = []
+        failed_files: list[str] = []
+
+        for file_path in sorted(directory.rglob("*")):
+            if not file_path.is_file():
+                continue
+            if file_path.name.endswith(".meta.json"):
+                continue
+            if file_path.suffix.lower() not in SUPPORTED_EXTENSIONS:
+                continue
+            try:
+                document = load_document(file_path)
+                if document.content:
+                    documents.append(document)
+            except (OSError, ValueError, RuntimeError):
+                failed_files.append(file_path.as_posix())
+
+        summary = self.ingest_documents(documents)
+        summary.failed_files = failed_files
+        return summary
