@@ -14,6 +14,7 @@ from ecom_rag.api.schemas import (
     HealthResponse,
     IngestRequest,
     IngestResponse,
+    TokenUsageSchema,
 )
 from ecom_rag.config import Settings, get_settings
 from ecom_rag.generation.pipeline import RAGChatPipeline
@@ -69,6 +70,7 @@ def ingest_documents(
                     request.source_type,
                     request.effective_status,
                     request.effective_date,
+                    request.amended_by,
                 )
             ):
                 metadata = DocumentMetadata(
@@ -77,6 +79,7 @@ def ingest_documents(
                     source_type=request.source_type or SourceType.GENERAL,
                     effective_status=request.effective_status or EffectiveStatus.ACTIVE,
                     effective_date=request.effective_date,
+                    amended_by=request.amended_by,
                     file_path=target.as_posix(),
                 )
             summary = pipeline.ingest_file(target, metadata=metadata)
@@ -139,4 +142,10 @@ def chat(
         answer=result.answer,
         citations=[CitationSchema.model_validate(c.model_dump()) for c in result.citations],
         has_context=result.has_context,
+        rewritten_query=result.rewritten_query,
+        usage=(
+            TokenUsageSchema.model_validate(result.usage.model_dump())
+            if result.usage is not None
+            else None
+        ),
     )

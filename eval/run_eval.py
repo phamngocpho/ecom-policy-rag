@@ -1,5 +1,6 @@
 import argparse
 import json
+import math
 import unicodedata
 from pathlib import Path
 from typing import Any
@@ -120,6 +121,25 @@ def build_ragas_samples(results: list[QuestionEvalResult]) -> list[dict[str, Any
     return samples
 
 
+def _build_ragas_llm():
+    """Use the project's configured OpenAI-compatible LLM (e.g. xAI Grok) as the Ragas judge."""
+    from openai import OpenAI
+    from ragas.llms import llm_factory
+
+    from ecom_rag.generation.llm_client import PROVIDER_BASE_URLS
+
+    settings = get_settings()
+    provider = settings.llm_provider.strip().lower()
+    base_url = settings.llm_base_url or PROVIDER_BASE_URLS.get(provider)
+    api_key = settings.llm_api_key
+    if provider == "xai":
+        api_key = settings.xai_api_key or settings.llm_api_key
+    elif provider == "groq":
+        api_key = getattr(settings, "groq_api_key", None) or settings.llm_api_key
+    client = OpenAI(api_key=api_key, base_url=base_url)
+    return llm_factory(settings.llm_model_name, client=client, max_tokens=8192)
+
+
 def evaluate_faithfulness_with_ragas(samples: list[dict[str, Any]]) -> float | None:
     if not samples:
         return None
@@ -127,10 +147,10 @@ def evaluate_faithfulness_with_ragas(samples: list[dict[str, Any]]) -> float | N
     from ragas.metrics import Faithfulness
 
     dataset = EvaluationDataset.from_list(samples)
-    eval_result = evaluate(dataset=dataset, metrics=[Faithfulness()])
+    eval_result = evaluate(dataset=dataset, metrics=[Faithfulness()], llm=_build_ragas_llm())
     scores = eval_result["faithfulness"]
     if isinstance(scores, list):
-        valid = [float(val) for val in scores if val is not None]
+        valid = [float(val) for val in scores if val is not None and not math.isnan(float(val))]
         return sum(valid) / len(valid) if valid else None
     return float(scores)
 

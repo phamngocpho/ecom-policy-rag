@@ -4,6 +4,7 @@ import httpx
 
 from ecom_rag.config import Settings
 from ecom_rag.retrieval.hybrid import HybridRetriever
+from ecom_rag.retrieval.precedence import apply_source_precedence
 from ecom_rag.retrieval.vector_store import MetadataFilter, RetrievedChunk
 
 if TYPE_CHECKING:
@@ -176,6 +177,7 @@ class RetrievalPipeline:
             return []
 
         if use_reranker and self.reranker is not None:
-            return self.reranker.rerank(query=query, candidates=candidates, top_k=final_top_k)
-
-        return candidates[:final_top_k]
+            ranked = self.reranker.rerank(query=query, candidates=candidates, top_k=final_top_k)
+        else:
+            ranked = candidates[:final_top_k]
+        return apply_source_precedence(ranked)

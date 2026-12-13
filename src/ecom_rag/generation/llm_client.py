@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 import httpx
+from pydantic import BaseModel
 
 from ecom_rag.config import Settings
 
@@ -17,7 +18,15 @@ PROVIDER_BASE_URLS: dict[str, str] = {
 }
 
 
+class TokenUsage(BaseModel):
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+
+
 class LLMClient(ABC):
+    last_usage: TokenUsage | None = None
+
     @abstractmethod
     def generate(self, system_prompt: str, user_prompt: str) -> str: ...
 
@@ -37,6 +46,7 @@ class AnthropicLLMClient(LLMClient):
         self.model_name = model_name
         self.temperature = temperature
         self.max_tokens = max_tokens
+        self.last_usage: TokenUsage | None = None
         self._client: Anthropic | None = None
 
     @property
@@ -50,6 +60,7 @@ class AnthropicLLMClient(LLMClient):
         return self._client
 
     def generate(self, system_prompt: str, user_prompt: str) -> str:
+        self.last_usage = None
         response = self.client.messages.create(
             model=self.model_name,
             max_tokens=self.max_tokens,
@@ -57,10 +68,20 @@ class AnthropicLLMClient(LLMClient):
             system=system_prompt,
             messages=[{"role": "user", "content": user_prompt}],
         )
+        usage = getattr(response, "usage", None)
+        if usage is not None:
+            prompt_t = int(getattr(usage, "input_tokens", 0) or 0)
+            completion_t = int(getattr(usage, "output_tokens", 0) or 0)
+            self.last_usage = TokenUsage(
+                prompt_tokens=prompt_t,
+                completion_tokens=completion_t,
+                total_tokens=prompt_t + completion_t,
+            )
         parts = [block.text for block in response.content if getattr(block, "type", None) == "text"]
         return "".join(parts).strip()
 
     def stream(self, system_prompt: str, user_prompt: str) -> Iterator[str]:
+        self.last_usage = None
         with self.client.messages.stream(
             model=self.model_name,
             max_tokens=self.max_tokens,
@@ -69,6 +90,16 @@ class AnthropicLLMClient(LLMClient):
             messages=[{"role": "user", "content": user_prompt}],
         ) as stream:
             yield from stream.text_stream
+            final_msg = stream.get_final_message()
+            usage = getattr(final_msg, "usage", None)
+            if usage is not None:
+                prompt_t = int(getattr(usage, "input_tokens", 0) or 0)
+                completion_t = int(getattr(usage, "output_tokens", 0) or 0)
+                self.last_usage = TokenUsage(
+                    prompt_tokens=prompt_t,
+                    completion_tokens=completion_t,
+                    total_tokens=prompt_t + completion_t,
+                )
 
 
 class OpenAICompatibleLLMClient(LLMClient):
@@ -87,6 +118,7 @@ class OpenAICompatibleLLMClient(LLMClient):
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.timeout_seconds = timeout_seconds
+        self.last_usage: TokenUsage | None = None
 
     def _headers(self) -> dict[str, str]:
         if not self.api_key:
@@ -97,7 +129,7 @@ class OpenAICompatibleLLMClient(LLMClient):
         }
 
     def _payload(self, system_prompt: str, user_prompt: str, stream: bool) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "model": self.model_name,
             "temperature": self.temperature,
             "max_tokens": self.max_tokens,
@@ -107,8 +139,24 @@ class OpenAICompatibleLLMClient(LLMClient):
                 {"role": "user", "content": user_prompt},
             ],
         }
+        if stream:
+            payload["stream_options"] = {"include_usage": True}
+        return payload
+
+    def _parse_usage(self, raw_usage: dict[str, object] | None) -> TokenUsage | None:
+        if not isinstance(raw_usage, dict):
+            return None
+        prompt_t = int(raw_usage.get("prompt_tokens", 0) or 0)
+        completion_t = int(raw_usage.get("completion_tokens", 0) or 0)
+        total_t = int(raw_usage.get("total_tokens", prompt_t + completion_t) or 0)
+        return TokenUsage(
+            prompt_tokens=prompt_t,
+            completion_tokens=completion_t,
+            total_tokens=total_t,
+        )
 
     def generate(self, system_prompt: str, user_prompt: str) -> str:
+        self.last_usage = None
         response = httpx.post(
             f"{self.base_url}/chat/completions",
             headers=self._headers(),
@@ -117,10 +165,12 @@ class OpenAICompatibleLLMClient(LLMClient):
         )
         response.raise_for_status()
         data = response.json()
+        self.last_usage = self._parse_usage(data.get("usage"))
         content = data["choices"][0]["message"]["content"]
         return str(content).strip()
 
     def stream(self, system_prompt: str, user_prompt: str) -> Iterator[str]:
+        self.last_usage = None
         with httpx.stream(
             "POST",
             f"{self.base_url}/chat/completions",
@@ -136,7 +186,12 @@ class OpenAICompatibleLLMClient(LLMClient):
                 if raw_data == "[DONE]":
                     break
                 chunk = json.loads(raw_data)
-                delta = chunk["choices"][0].get("delta", {})
+                if chunk.get("usage"):
+                    self.last_usage = self._parse_usage(chunk["usage"])
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                delta = choices[0].get("delta", {})
                 text = delta.get("content")
                 if text:
                     yield str(text)

@@ -1,3 +1,6 @@
+import re
+import unicodedata
+
 from pydantic import BaseModel
 
 from ecom_rag.generation.prompts import PromptConfig
@@ -10,27 +13,29 @@ class Citation(BaseModel):
     source_name: str
     article: str | None = None
     clause: str | None = None
+    section: str | None = None
     chunk_id: str
     score: float
 
 
 def format_citation_label(chunk: PolicyChunk, config: PromptConfig) -> str:
     if chunk.article:
-        return (
-            f"[{config.citation_prefix}: {chunk.source_name}, "
-            f"{config.article_label} {chunk.article}]"
-        )
-    return f"[{config.citation_prefix}: {chunk.source_name}]"
+        locator = f"{config.article_label} {chunk.article}"
+    elif chunk.section:
+        locator = f"{config.section_label} {chunk.section}"
+    else:
+        return f"[{config.citation_prefix}: {chunk.source_name}]"
+    return f"[{config.citation_prefix}: {chunk.source_name}, {locator}]"
 
 
 def build_citations(
     retrieved: list[RetrievedChunk],
     config: PromptConfig,
 ) -> list[Citation]:
-    seen: set[tuple[str, str | None]] = set()
+    seen: set[tuple[str, str | None, str | None]] = set()
     citations: list[Citation] = []
     for item in retrieved:
-        key = (item.chunk.source_name, item.chunk.article)
+        key = (item.chunk.source_name, item.chunk.article, item.chunk.section)
         if key in seen:
             continue
         seen.add(key)
@@ -40,6 +45,7 @@ def build_citations(
                 source_name=item.chunk.source_name,
                 article=item.chunk.article,
                 clause=item.chunk.clause,
+                section=item.chunk.section,
                 chunk_id=item.chunk.chunk_id,
                 score=item.score,
             )
@@ -61,24 +67,43 @@ def format_context_blocks(
         ]
         if chunk.effective_date:
             meta_parts.append(f"effective_date={chunk.effective_date}")
+        if chunk.amended_by:
+            meta_parts.append(f"amended_by={chunk.amended_by}")
+        if chunk.section:
+            meta_parts.append(f"section={chunk.section}")
         header = f"{label} ({', '.join(meta_parts)})"
         blocks.append(f"{header}\n{chunk.text}")
     return blocks
 
 
 def filter_used_citations(answer: str, citations: list[Citation]) -> list[Citation]:
-    lowered = answer.lower()
+    folded_answer = _fold(answer)
     used: list[Citation] = []
     for citation in citations:
-        if citation.label.lower() in lowered:
+        if _fold(citation.label) in folded_answer:
             used.append(citation)
             continue
-        source_in_answer = citation.source_name.lower() in lowered
-        if source_in_answer and (
-            citation.article is None or citation.article.lower() in lowered
-        ):
+        if _fold(citation.source_name) not in folded_answer:
+            continue
+        locator = citation.article or citation.section
+        if locator is None or _contains_locator(folded_answer, locator):
             used.append(citation)
     return used
+
+
+def _fold(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", text)
+    without_marks = "".join(char for char in decomposed if unicodedata.category(char) != "Mn")
+    lowered = without_marks.lower().replace("\u0111", "d")
+    return re.sub(r"[^a-z0-9]+", " ", lowered).strip()
+
+
+def _contains_locator(folded_answer: str, locator: str) -> bool:
+    folded_locator = _fold(locator)
+    if not folded_locator:
+        return False
+    pattern = rf"(?<![a-z0-9]){re.escape(folded_locator)}(?![a-z0-9])"
+    return re.search(pattern, folded_answer) is not None
 
 
 def append_disclaimer(answer: str, disclaimer: str) -> str:

@@ -5,7 +5,7 @@ Vietnamese e-commerce policy Q&A chatbot built with a pure-Python hybrid RAG and
 ## Architecture
 
 1. **Ingestion (`src/ecom_rag/ingestion/`)**: Loads `.pdf`, `.docx`, `.txt`, and `.md` policy documents, reads optional sidecar metadata (`.meta.json`), splits legal text by Chapter / Article / Clause using `configs/chunking_rules.json`, generates dense embeddings (`BAAI/bge-m3` locally or Gemini `gemini-embedding-001` via API), and upserts chunks into Qdrant.
-2. **Retrieval (`src/ecom_rag/retrieval/`)**: Combines dense cosine search (Qdrant) and sparse BM25 search via Reciprocal Rank Fusion (top 30), then reranks candidates (`BAAI/bge-reranker-v2-m3` locally, Jina AI `jina-reranker-v3.5` via API, or disabled with `none`) to keep top 5. Supports metadata filtering by `effective_status` and `source_type`.
+2. **Retrieval (`src/ecom_rag/retrieval/`)**: Combines dense cosine search (Qdrant) and sparse BM25 search via Reciprocal Rank Fusion (top 30), then reranks candidates (`BAAI/bge-reranker-v2-m3` locally, Jina AI `jina-reranker-v3.5` via API, or disabled with `none`) to keep top 5. After relevance scoring, a small authority blend prefers law over decree, circular, and platform policy, and prefers `active` over `amended` over `expired`. Filtering by `effective_status=active` still includes `amended` documents, because they remain partly in force. A missing `effective_date` does not count as newer.
 3. **Generation (`src/ecom_rag/generation/`)**: Uses an abstract `LLMClient` supporting Anthropic (`anthropic`) and OpenAI-compatible providers (`xai`, `groq`, `openai`, `openai_compatible`). Supports multi-turn conversation history with token-saving sliding-window compaction and standalone query rewriting, strict source citation filtering, abstention when context is insufficient, and a configurable reference disclaimer in `configs/prompts.json`.
 4. **API & Web UI (`src/ecom_rag/api/`)**: FastAPI service exposing `GET /` (built-in streaming chat UI), `GET /health`, `POST /ingest`, and `POST /chat` (JSON and Server-Sent Events streaming).
 5. **Evaluation (`eval/`)**: 20 golden questions (`eval/golden_questions.jsonl`) and `eval/run_eval.py` measuring `Recall@k`, abstention accuracy, and Ragas `faithfulness`.
@@ -132,7 +132,7 @@ uv run uvicorn ecom_rag.api.main:app --host 0.0.0.0 --port 8000 --reload
 
 ### 1. Fetch Real E-Commerce Legal and Platform Policy Corpus
 
-The manifest in `configs/legal_sources.json` defines 15 official Vietnamese e-commerce documents across all four source types (`law`, `decree`, `circular`, `platform_policy`) and both `active` and `expired` statuses (Vietnamese e-commerce decrees/laws/circulars plus Shopee Vietnam platform policies).
+The manifest in `configs/legal_sources.json` defines 15 official Vietnamese e-commerce documents across all four source types (`law`, `decree`, `circular`, `platform_policy`). Decree 52/2013 is marked `amended` by Decree 85/2021. Repealed instruments are `expired`. Shopee policies stay `active` with no `effective_date`, because the platform pages do not publish one.
 
 Download all documents and sidecar `.meta.json` files into `data/raw/`:
 

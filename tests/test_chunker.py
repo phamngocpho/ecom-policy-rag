@@ -59,6 +59,42 @@ def test_chunk_fallback_without_articles() -> None:
     assert all(len(chunk.text) <= 120 for chunk in chunks)
 
 
+def test_platform_outline_uses_section_numbers() -> None:
+    rules = load_chunking_rules(Path("configs/chunking_rules.json"))
+    chunker = LegalDocumentChunker(rules=rules, max_chars=500, overlap_chars=20)
+    text = (
+        "I. General rules\n"
+        "1. Scope\n"
+        "This policy applies to buyers on the marketplace.\n"
+        "1.1. Buyers\n"
+        "Buyers may request a return when the goods are defective.\n"
+        "2. Shipping\n"
+        "Sellers ship domestic orders within the stated window."
+    )
+
+    chunks = chunker.chunk_document(_make_document(text))
+
+    assert [chunk.section for chunk in chunks] == ["1", "1.1", "2"]
+    assert all(chunk.article is None for chunk in chunks)
+    assert all(chunk.chapter == "I. General rules" for chunk in chunks)
+    assert "1. Scope" in chunks[1].text
+    assert chunks[1].section == "1.1"
+
+
+def test_long_numbered_sentence_is_not_a_section_heading() -> None:
+    rules = load_chunking_rules(Path("configs/chunking_rules.json"))
+    chunker = LegalDocumentChunker(rules=rules, max_chars=500, overlap_chars=20)
+    text = (
+        "1. Buyers may request a refund within 7 days. "
+        "Sellers must answer the request before the window closes."
+    )
+
+    chunks = chunker.chunk_document(_make_document(text))
+
+    assert len(chunks) == 1
+    assert chunks[0].section is None
+
+
 def test_chunk_ids_are_deterministic() -> None:
     chunker = LegalDocumentChunker(max_chars=500, overlap_chars=50)
     doc = _make_document("Article 1. Returns\nBuyers can return unopened goods.")

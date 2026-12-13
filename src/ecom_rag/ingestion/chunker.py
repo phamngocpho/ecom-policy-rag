@@ -12,6 +12,10 @@ class ChunkingRules(BaseModel):
     chapter_pattern: str = r"^(?:CHAPTER|Chapter)\s+([IVXLCDM\d]+)(?:[.:\-\s]+(.*))?$"
     article_pattern: str = r"^(?:ARTICLE|Article)\s+(\d+[a-zA-Z]?)(?:[.:\-\s]+(.*))?$"
     clause_pattern: str = r"^(?:(?:CLAUSE|Clause)\s+)?(\d+)\.\s+(.+)$"
+    part_pattern: str = r"^(?P<number>[IVXLCDM]+|[A-Z])\.\s+(?P<title>.+)$"
+    section_pattern: str = r"^(?P<number>\d+)\.\s+(?P<title>.+)$"
+    subsection_pattern: str = r"^(?P<number>\d+(?:\.\d+)+)\.?\s+(?P<title>.+)$"
+    heading_max_chars: int = 120
 
 
 def load_chunking_rules(rules_path: Path | None) -> ChunkingRules:
@@ -30,6 +34,26 @@ class _ArticleSection:
     body_lines: list[str]
 
 
+@dataclass
+class _OutlineBlock:
+    chapter: str | None
+    section: str
+    title: str | None
+    header_line: str
+    parent_header: str | None
+    body_lines: list[str]
+
+
+@dataclass
+class _DraftChunk:
+    text: str
+    chapter: str | None = None
+    article: str | None = None
+    article_title: str | None = None
+    clause: str | None = None
+    section: str | None = None
+
+
 class LegalDocumentChunker:
     def __init__(
         self,
@@ -43,6 +67,9 @@ class LegalDocumentChunker:
         self._chapter_re = re.compile(self.rules.chapter_pattern)
         self._article_re = re.compile(self.rules.article_pattern)
         self._clause_re = re.compile(self.rules.clause_pattern)
+        self._part_re = re.compile(self.rules.part_pattern)
+        self._section_re = re.compile(self.rules.section_pattern)
+        self._subsection_re = re.compile(self.rules.subsection_pattern)
 
     def chunk_document(self, document: RawDocument) -> list[PolicyChunk]:
         normalized = self._normalize_text(document.content)
@@ -50,24 +77,26 @@ class LegalDocumentChunker:
             return []
 
         preamble_lines, articles = self._parse_articles(normalized)
-        draft_chunks: list[tuple[str | None, str | None, str | None, str | None, str]] = []
+        draft_chunks: list[_DraftChunk] = []
 
-        if not articles:
-            for piece in self._split_long_text(normalized, self.max_chars):
-                draft_chunks.append((None, None, None, None, piece))
-        else:
-            preamble_text = "\n".join(preamble_lines).strip()
-            if preamble_text:
-                for piece in self._split_long_text(preamble_text, self.max_chars):
-                    draft_chunks.append((None, None, None, None, piece))
-
+        if articles:
+            draft_chunks.extend(self._drafts_from_preamble(preamble_lines))
             for section in articles:
                 draft_chunks.extend(self._chunk_article(section))
+        else:
+            outline_preamble, blocks = self._parse_outline(normalized)
+            if not blocks:
+                for piece in self._split_long_text(normalized, self.max_chars):
+                    draft_chunks.append(_DraftChunk(text=piece))
+            else:
+                draft_chunks.extend(self._drafts_from_preamble(outline_preamble))
+                for block in blocks:
+                    draft_chunks.extend(self._chunk_outline_block(block))
 
         meta = document.metadata
         chunks: list[PolicyChunk] = []
-        for idx, (chapter, article, article_title, clause, text) in enumerate(draft_chunks):
-            cleaned = text.strip()
+        for idx, draft in enumerate(draft_chunks):
+            cleaned = draft.text.strip()
             if not cleaned:
                 continue
             chunks.append(
@@ -78,11 +107,13 @@ class LegalDocumentChunker:
                     source_type=meta.source_type,
                     effective_status=meta.effective_status,
                     effective_date=meta.effective_date,
+                    amended_by=meta.amended_by,
                     file_path=meta.file_path,
-                    chapter=chapter,
-                    article=article,
-                    article_title=article_title,
-                    clause=clause,
+                    chapter=draft.chapter,
+                    article=draft.article,
+                    article_title=draft.article_title,
+                    clause=draft.clause,
+                    section=draft.section,
                     chunk_index=idx,
                     text=cleaned,
                 )
@@ -139,53 +170,134 @@ class LegalDocumentChunker:
 
         return preamble_lines, articles
 
-    def _chunk_article(
-        self, section: _ArticleSection
-    ) -> list[tuple[str | None, str | None, str | None, str | None, str]]:
+    def _drafts_from_preamble(self, lines: list[str]) -> list[_DraftChunk]:
+        preamble_text = "\n".join(lines).strip()
+        if not preamble_text:
+            return []
+        return [_DraftChunk(text=piece) for piece in self._split_long_text(preamble_text, self.max_chars)]
+
+    def _chunk_article(self, section: _ArticleSection) -> list[_DraftChunk]:
         body = "\n".join(section.body_lines).strip()
         full_text = f"{section.header_line}\n{body}".strip() if body else section.header_line
 
         if len(full_text) <= self.max_chars:
             return [
-                (
-                    section.chapter,
-                    section.article,
-                    section.article_title,
-                    None,
-                    full_text,
+                _DraftChunk(
+                    text=full_text,
+                    chapter=section.chapter,
+                    article=section.article,
+                    article_title=section.article_title,
                 )
             ]
 
         clauses = self._split_into_clauses(section.body_lines)
-        results: list[tuple[str | None, str | None, str | None, str | None, str]] = []
         header_prefix = f"{section.header_line}\n"
         body_budget = max(self.max_chars - len(header_prefix), 100)
-
-        if not clauses:
-            for piece in self._split_long_text(body, body_budget):
-                results.append(
-                    (
-                        section.chapter,
-                        section.article,
-                        section.article_title,
-                        None,
-                        f"{header_prefix}{piece}".strip(),
-                    )
-                )
-            return results
-
-        for clause_num, clause_text in clauses:
+        pieces = clauses or [(None, body)]
+        results: list[_DraftChunk] = []
+        for clause_num, clause_text in pieces:
             for piece in self._split_long_text(clause_text, body_budget):
                 results.append(
-                    (
-                        section.chapter,
-                        section.article,
-                        section.article_title,
-                        clause_num,
-                        f"{header_prefix}{piece}".strip(),
+                    _DraftChunk(
+                        text=f"{header_prefix}{piece}".strip(),
+                        chapter=section.chapter,
+                        article=section.article,
+                        article_title=section.article_title,
+                        clause=clause_num,
                     )
                 )
         return results
+
+    def _parse_outline(self, text: str) -> tuple[list[str], list[_OutlineBlock]]:
+        preamble_lines: list[str] = []
+        blocks: list[_OutlineBlock] = []
+        current_part: str | None = None
+        current_block: _OutlineBlock | None = None
+        last_top_header: str | None = None
+
+        for line in text.split("\n"):
+            if not line:
+                if current_block is not None:
+                    current_block.body_lines.append("")
+                elif preamble_lines:
+                    preamble_lines.append("")
+                continue
+
+            part_match = self._part_re.match(line)
+            if part_match and self._is_heading_title(part_match.group("title")):
+                if current_block is not None:
+                    blocks.append(current_block)
+                    current_block = None
+                current_part = line
+                last_top_header = None
+                continue
+
+            numbered = self._match_numbered_heading(line)
+            if numbered is not None:
+                number, title = numbered
+                if current_block is not None:
+                    blocks.append(current_block)
+                parent_header = None
+                if "." in number and last_top_header is not None:
+                    parent_header = last_top_header
+                else:
+                    last_top_header = line
+                current_block = _OutlineBlock(
+                    chapter=current_part,
+                    section=number,
+                    title=title,
+                    header_line=line,
+                    parent_header=parent_header,
+                    body_lines=[],
+                )
+                continue
+
+            if current_block is not None:
+                current_block.body_lines.append(line)
+            else:
+                preamble_lines.append(line)
+
+        if current_block is not None:
+            blocks.append(current_block)
+        return preamble_lines, blocks
+
+    def _match_numbered_heading(self, line: str) -> tuple[str, str] | None:
+        match = self._subsection_re.match(line) or self._section_re.match(line)
+        if match is None or not self._is_heading_title(match.group("title")):
+            return None
+        return match.group("number"), match.group("title").strip()
+
+    def _is_heading_title(self, title: str) -> bool:
+        compact = " ".join(title.split())
+        if not compact or len(compact) > self.rules.heading_max_chars:
+            return False
+        return ". " not in compact
+
+    def _chunk_outline_block(self, block: _OutlineBlock) -> list[_DraftChunk]:
+        body = "\n".join(block.body_lines).strip()
+        header_lines = [line for line in (block.parent_header, block.header_line) if line]
+        header_prefix = "\n".join(header_lines)
+        full_text = f"{header_prefix}\n{body}".strip() if body else header_prefix
+        if len(full_text) <= self.max_chars:
+            return [
+                _DraftChunk(
+                    text=full_text,
+                    chapter=block.chapter,
+                    section=block.section,
+                    article_title=block.title,
+                )
+            ]
+
+        body_budget = max(self.max_chars - len(header_prefix) - 1, 100)
+        return [
+            _DraftChunk(
+                text=f"{header_prefix}\n{piece}".strip(),
+                chapter=block.chapter,
+                section=block.section,
+                article_title=block.title,
+            )
+            for piece in self._split_long_text(body, body_budget)
+        ]
 
     def _split_into_clauses(self, lines: list[str]) -> list[tuple[str | None, str]]:
         clauses: list[tuple[str | None, list[str]]] = []

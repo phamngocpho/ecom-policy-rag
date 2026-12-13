@@ -21,6 +21,7 @@ class LegalSource(BaseModel):
     source_type: str
     effective_status: str
     effective_date: str | None = None
+    amended_by: str | None = None
     content_xpath: str | None = None
 
 
@@ -115,6 +116,7 @@ def fetch_corpus(
                 "source_type": source.source_type,
                 "effective_status": source.effective_status,
                 "effective_date": source.effective_date,
+                "amended_by": source.amended_by,
             }
             meta_path.write_text(
                 json.dumps(meta_payload, ensure_ascii=False, indent=2),

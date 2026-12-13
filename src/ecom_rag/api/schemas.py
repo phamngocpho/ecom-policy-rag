@@ -21,6 +21,7 @@ class IngestRequest(BaseModel):
     source_type: SourceType | None = None
     effective_status: EffectiveStatus | None = None
     effective_date: str | None = None
+    amended_by: str | None = None
 
 
 class IngestResponse(BaseModel):
@@ -53,11 +54,20 @@ class CitationSchema(BaseModel):
     source_name: str
     article: str | None = None
     clause: str | None = None
+    section: str | None = None
     chunk_id: str
     score: float
+
+
+class TokenUsageSchema(BaseModel):
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
 
 
 class ChatResponse(BaseModel):
     answer: str
     citations: list[CitationSchema]
     has_context: bool
+    rewritten_query: str | None = None
+    usage: TokenUsageSchema | None = None

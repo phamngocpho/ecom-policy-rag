@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Iterator
 from typing import Any
 
@@ -10,7 +11,7 @@ from ecom_rag.generation.citation import (
     filter_used_citations,
     format_context_blocks,
 )
-from ecom_rag.generation.llm_client import LLMClient
+from ecom_rag.generation.llm_client import LLMClient, TokenUsage
 from ecom_rag.generation.prompts import (
     ChatMessage,
     PromptConfig,
@@ -21,6 +22,20 @@ from ecom_rag.generation.prompts import (
 from ecom_rag.retrieval.reranker import RetrievalPipeline
 from ecom_rag.retrieval.vector_store import MetadataFilter, RetrievedChunk
 
+logger = logging.getLogger(__name__)
+
+
+def _merge_usage(first: TokenUsage | None, second: TokenUsage | None) -> TokenUsage | None:
+    if first is None:
+        return second
+    if second is None:
+        return first
+    return TokenUsage(
+        prompt_tokens=first.prompt_tokens + second.prompt_tokens,
+        completion_tokens=first.completion_tokens + second.completion_tokens,
+        total_tokens=first.total_tokens + second.total_tokens,
+    )
+
 
 class ChatResponseData(BaseModel):
     answer: str
@@ -28,6 +43,7 @@ class ChatResponseData(BaseModel):
     retrieved_chunks: list[RetrievedChunk]
     has_context: bool
     rewritten_query: str | None = None
+    usage: TokenUsage | None = None
 
 
 class RAGChatPipeline:
@@ -71,15 +87,28 @@ class RAGChatPipeline:
         self,
         query: str,
         compacted_history: list[ChatMessage],
-    ) -> str:
+    ) -> tuple[str, TokenUsage | None]:
         if not compacted_history:
-            return query
+            return query, None
         rewrite_prompt = build_rewrite_prompt(query, compacted_history)
         rewritten = self.llm_client.generate(
             system_prompt=self.prompt_config.query_rewrite_system_prompt,
             user_prompt=rewrite_prompt,
         ).strip()
-        return rewritten or query
+        return rewritten or query, self.llm_client.last_usage
+
+    def _log_usage(self, mode: str, usage: TokenUsage | None, retrieved_count: int) -> None:
+        if usage is None:
+            logger.info("Chat (%s) completed | retrieved=%d | usage=unavailable", mode, retrieved_count)
+            return
+        logger.info(
+            "Chat (%s) completed | retrieved=%d | prompt_tokens=%d completion_tokens=%d total_tokens=%d",
+            mode,
+            retrieved_count,
+            usage.prompt_tokens,
+            usage.completion_tokens,
+            usage.total_tokens,
+        )
 
     def answer(
         self,
@@ -89,7 +118,7 @@ class RAGChatPipeline:
         history: list[ChatMessage] | None = None,
     ) -> ChatResponseData:
         compacted_history = self._prepare_history(history)
-        search_query = self._resolve_search_query(query, compacted_history)
+        search_query, rewrite_usage = self._resolve_search_query(query, compacted_history)
 
         retrieved = self._filter_by_score(
             self.retrieval_pipeline.retrieve(
@@ -99,6 +128,7 @@ class RAGChatPipeline:
             )
         )
         if not retrieved:
+            self._log_usage("json", rewrite_usage, 0)
             return ChatResponseData(
                 answer=append_disclaimer(
                     self.prompt_config.no_context_response,
@@ -108,6 +138,7 @@ class RAGChatPipeline:
                 retrieved_chunks=[],
                 has_context=False,
                 rewritten_query=search_query if compacted_history else None,
+                usage=rewrite_usage,
             )
 
         context_blocks = format_context_blocks(retrieved, self.prompt_config)
@@ -121,6 +152,8 @@ class RAGChatPipeline:
             system_prompt=self.prompt_config.system_prompt,
             user_prompt=user_prompt,
         )
+        total_usage = _merge_usage(rewrite_usage, self.llm_client.last_usage)
+        self._log_usage("json", total_usage, len(retrieved))
 
         has_context = not self._is_no_context_answer(raw_answer)
         all_citations = build_citations(retrieved, self.prompt_config) if has_context else []
@@ -133,6 +166,7 @@ class RAGChatPipeline:
             retrieved_chunks=retrieved,
             has_context=has_context,
             rewritten_query=search_query if compacted_history else None,
+            usage=total_usage,
         )
 
     def stream_answer(
@@ -143,7 +177,7 @@ class RAGChatPipeline:
         history: list[ChatMessage] | None = None,
     ) -> Iterator[dict[str, Any]]:
         compacted_history = self._prepare_history(history)
-        search_query = self._resolve_search_query(query, compacted_history)
+        search_query, rewrite_usage = self._resolve_search_query(query, compacted_history)
 
         retrieved = self._filter_by_score(
             self.retrieval_pipeline.retrieve(
@@ -153,13 +187,17 @@ class RAGChatPipeline:
             )
         )
         if not retrieved:
+            self._log_usage("stream", rewrite_usage, 0)
             fallback = append_disclaimer(
                 self.prompt_config.no_context_response,
                 self.prompt_config.disclaimer,
             )
             yield {"event": "token", "data": {"text": fallback}}
             yield {"event": "citations", "data": {"citations": []}}
-            yield {"event": "done", "data": {"has_context": False}}
+            done_data: dict[str, Any] = {"has_context": False}
+            if rewrite_usage is not None:
+                done_data["usage"] = rewrite_usage.model_dump()
+            yield {"event": "done", "data": done_data}
             return
 
         context_blocks = format_context_blocks(retrieved, self.prompt_config)
@@ -178,6 +216,9 @@ class RAGChatPipeline:
             collected_parts.append(token)
             yield {"event": "token", "data": {"text": token}}
 
+        total_usage = _merge_usage(rewrite_usage, self.llm_client.last_usage)
+        self._log_usage("stream", total_usage, len(retrieved))
+
         raw_answer = "".join(collected_parts).strip()
         if self.prompt_config.disclaimer and self.prompt_config.disclaimer not in raw_answer:
             suffix = f"\n\n{self.prompt_config.disclaimer}"
@@ -190,4 +231,7 @@ class RAGChatPipeline:
             "event": "citations",
             "data": {"citations": [citation.model_dump() for citation in citations]},
         }
-        yield {"event": "done", "data": {"has_context": has_context}}
+        done_payload: dict[str, Any] = {"has_context": has_context}
+        if total_usage is not None:
+            done_payload["usage"] = total_usage.model_dump()
+        yield {"event": "done", "data": done_payload}

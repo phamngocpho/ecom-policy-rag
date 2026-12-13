@@ -28,6 +28,7 @@ class DocumentMetadata(BaseModel):
     source_type: SourceType = SourceType.GENERAL
     effective_status: EffectiveStatus = EffectiveStatus.ACTIVE
     effective_date: str | None = None
+    amended_by: str | None = None
     file_path: str
 
 
@@ -43,11 +44,13 @@ class PolicyChunk(BaseModel):
     source_type: SourceType
     effective_status: EffectiveStatus
     effective_date: str | None = None
+    amended_by: str | None = None
     file_path: str
     chapter: str | None = None
     article: str | None = None
     article_title: str | None = None
     clause: str | None = None
+    section: str | None = None
     chunk_index: int
     text: str
 
@@ -59,11 +62,13 @@ class PolicyChunk(BaseModel):
             "source_type": self.source_type.value,
             "effective_status": self.effective_status.value,
             "effective_date": self.effective_date,
+            "amended_by": self.amended_by,
             "file_path": self.file_path,
             "chapter": self.chapter,
             "article": self.article,
             "article_title": self.article_title,
             "clause": self.clause,
+            "section": self.section,
             "chunk_index": self.chunk_index,
             "text": self.text,
         }
@@ -101,5 +106,6 @@ def load_sidecar_metadata(file_path: Path) -> DocumentMetadata:
             raw_meta.get("effective_status", EffectiveStatus.ACTIVE.value)
         ),
         effective_date=raw_meta.get("effective_date"),
+        amended_by=raw_meta.get("amended_by"),
         file_path=file_path.as_posix(),
     )

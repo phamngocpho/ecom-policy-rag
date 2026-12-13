@@ -5,8 +5,9 @@
     "url": "https://hethongphapluat.com/nghi-dinh-52-2013-nd-cp-ve-thuong-mai-dien-tu.html",
     "source_name": "Ngh\u1ecb \u0111\u1ecbnh 52/2013/N\u0110-CP",
     "source_type": "decree",
-    "effective_status": "active",
-    "effective_date": "2013-07-01"
+    "effective_status": "amended",
+    "effective_date": "2013-07-01",
+    "amended_by": "Ngh\u1ecb \u0111\u1ecbnh 85/2021/N\u0110-CP"
   },
   {
     "filename": "nghi_dinh_85_2021_nd_cp.txt",
@@ -78,7 +79,7 @@
     "source_name": "Shopee - \u0110i\u1ec1u kho\u1ea3n d\u1ecbch v\u1ee5",
     "source_type": "platform_policy",
     "effective_status": "active",
-    "effective_date": "2024-01-01"
+    "effective_date": null
   },
   {
     "filename": "shopee_chinh_sach_bao_mat.txt",
@@ -87,7 +88,7 @@
     "source_name": "Shopee - Ch\u00ednh s\u00e1ch b\u1ea3o m\u1eadt",
     "source_type": "platform_policy",
     "effective_status": "active",
-    "effective_date": "2024-01-01"
+    "effective_date": null
   },
   {
     "filename": "shopee_quy_che_hoat_dong.txt",
@@ -96,7 +97,7 @@
     "source_name": "Shopee - Quy ch\u1ebf ho\u1ea1t \u0111\u1ed9ng s\u00e0n TM\u0110T",
     "source_type": "platform_policy",
     "effective_status": "active",
-    "effective_date": "2024-01-01"
+    "effective_date": null
   },
   {
     "filename": "shopee_quy_dinh_dang_ban.txt",
@@ -105,7 +106,7 @@
     "source_name": "Shopee - Quy \u0111\u1ecbnh \u0111\u0103ng b\u00e1n s\u1ea3n ph\u1ea9m",
     "source_type": "platform_policy",
     "effective_status": "active",
-    "effective_date": "2024-01-01"
+    "effective_date": null
   },
   {
     "filename": "shopee_chinh_sach_hang_cam.txt",
@@ -114,7 +115,7 @@
     "source_name": "Shopee - Ch\u00ednh s\u00e1ch s\u1ea3n ph\u1ea9m c\u1ea5m v\u00e0 h\u1ea1n ch\u1ebf",
     "source_type": "platform_policy",
     "effective_status": "active",
-    "effective_date": "2024-01-01"
+    "effective_date": null
   },
   {
     "filename": "shopee_chinh_sach_van_chuyen.txt",
@@ -123,7 +124,7 @@
     "source_name": "Shopee - Ch\u00ednh s\u00e1ch v\u1eadn chuy\u1ec3n",
     "source_type": "platform_policy",
     "effective_status": "active",
-    "effective_date": "2024-01-01"
+    "effective_date": null
   },
   {
     "filename": "shopee_chinh_sach_tra_hang_hoan_tien.txt",
@@ -132,6 +133,6 @@
     "source_name": "Shopee - Ch\u00ednh s\u00e1ch Tr\u1ea3 h\u00e0ng v\u00e0 Ho\u00e0n ti\u1ec1n",
     "source_type": "platform_policy",
     "effective_status": "active",
-    "effective_date": "2024-01-01"
+    "effective_date": null
   }
 ]

@@ -10,8 +10,10 @@ from ecom_rag.api.dependencies import get_chat_pipeline
 from ecom_rag.api.main import create_app
 from ecom_rag.config import Settings
 from ecom_rag.generation.citation import (
+    Citation,
     append_disclaimer,
     build_citations,
+    filter_used_citations,
     format_citation_label,
     format_context_blocks,
 )
@@ -123,6 +125,51 @@ def test_citation_formatting_and_disclaimer() -> None:
     blocks = format_context_blocks([RetrievedChunk(chunk=dated_chunk, score=0.95)], config)
     assert len(blocks) == 1
     assert f"{label} (type=decree, status=active, effective_date=2022-01-01)" in blocks[0]
+
+    amended = chunk.model_copy(
+        update={
+            "effective_status": EffectiveStatus.AMENDED,
+            "amended_by": "Decree 85/2021/ND-CP",
+        }
+    )
+    amended_blocks = format_context_blocks(
+        [RetrievedChunk(chunk=amended, score=0.9)],
+        config,
+    )
+    assert "status=amended" in amended_blocks[0]
+    assert "amended_by=Decree 85/2021/ND-CP" in amended_blocks[0]
+
+    section_chunk = chunk.model_copy(update={"article": None, "section": "1.1"})
+    section_label = format_citation_label(section_chunk, config)
+    assert section_label.endswith(", M\u1ee5c 1.1]")
+
+    loose_answer = "Theo Dieu 15 cua Decree 52, nguoi mua duoc tra hang."
+    matched = filter_used_citations(
+        loose_answer,
+        [
+            Citation(
+                label=label,
+                source_name="Decree 52",
+                article="15",
+                chunk_id="c-1",
+                score=0.9,
+            )
+        ],
+    )
+    assert len(matched) == 1
+    missed = filter_used_citations(
+        loose_answer,
+        [
+            Citation(
+                label="[Nguon: Other Policy, Dieu 15]",
+                source_name="Other Policy",
+                article="15",
+                chunk_id="c-2",
+                score=0.2,
+            )
+        ],
+    )
+    assert missed == []
 
 
 def test_create_llm_client_factory() -> None:

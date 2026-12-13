@@ -15,7 +15,11 @@ class PromptConfig(BaseModel):
         "You are an e-commerce policy Q&A assistant. Answer strictly based on the provided "
         "context excerpts and cite every factual claim using the exact citation label shown "
         "with each excerpt. Do not speculate. If the context does not contain enough "
-        "information, reply with the exact fallback message."
+        "information, reply with the exact fallback message. When excerpts conflict, "
+        "prefer law over decree, decree over circular, and circular over platform policy. "
+        "Prefer active text over amended text, and both over expired text. A missing "
+        "effective date is unknown, not newer. If a document is amended, follow the "
+        "instrument named in amended_by for the articles it changes."
     )
     query_rewrite_system_prompt: str = (
         "Rewrite the latest user follow-up question into a single standalone search query "
@@ -27,6 +31,7 @@ class PromptConfig(BaseModel):
     citation_prefix: str = "Source"
     article_label: str = "Article"
     clause_label: str = "Clause"
+    section_label: str = "Section"
 
 
 def load_prompt_config(path: Path | None) -> PromptConfig:

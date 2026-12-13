@@ -5,14 +5,29 @@ from qdrant_client.http import models as qdrant_models
 from ecom_rag.ingestion.metadata import EffectiveStatus, PolicyChunk, SourceType
 
 
+def _status_matches(requested: EffectiveStatus, actual: EffectiveStatus) -> bool:
+    if actual == requested:
+        return True
+    return requested == EffectiveStatus.ACTIVE and actual == EffectiveStatus.AMENDED
+
+
+def _status_condition(status: EffectiveStatus) -> qdrant_models.Condition:
+    values = [status.value]
+    if status == EffectiveStatus.ACTIVE:
+        values.append(EffectiveStatus.AMENDED.value)
+    return qdrant_models.FieldCondition(
+        key="effective_status",
+        match=qdrant_models.MatchAny(any=values),
+    )
+
+
 class MetadataFilter(BaseModel):
     effective_status: EffectiveStatus | None = None
     source_type: SourceType | None = None
 
     def matches(self, chunk: PolicyChunk) -> bool:
-        if (
-            self.effective_status is not None
-            and chunk.effective_status != self.effective_status
+        if self.effective_status is not None and not _status_matches(
+            self.effective_status, chunk.effective_status
         ):
             return False
         return self.source_type is None or chunk.source_type == self.source_type
@@ -20,12 +35,7 @@ class MetadataFilter(BaseModel):
     def to_qdrant_filter(self) -> qdrant_models.Filter | None:
         conditions: list[qdrant_models.Condition] = []
         if self.effective_status is not None:
-            conditions.append(
-                qdrant_models.FieldCondition(
-                    key="effective_status",
-                    match=qdrant_models.MatchValue(value=self.effective_status.value),
-                )
-            )
+            conditions.append(_status_condition(self.effective_status))
         if self.source_type is not None:
             conditions.append(
                 qdrant_models.FieldCondition(

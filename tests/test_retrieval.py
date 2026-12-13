@@ -12,6 +12,7 @@ from ecom_rag.retrieval.embedder import (
     create_embedder,
 )
 from ecom_rag.retrieval.hybrid import BM25Index, HybridRetriever, reciprocal_rank_fusion
+from ecom_rag.retrieval.precedence import apply_source_precedence
 from ecom_rag.retrieval.reranker import (
     CrossEncoderReranker,
     JinaReranker,
@@ -120,6 +121,78 @@ def test_bm25_search_and_metadata_filtering() -> None:
     )
     assert len(filtered) == 1
     assert filtered[0].chunk.effective_status == EffectiveStatus.ACTIVE
+
+
+def test_active_filter_keeps_amended_documents() -> None:
+    chunks = [
+        _make_chunk(1, "seller identity refund", effective_status=EffectiveStatus.ACTIVE),
+        _make_chunk(2, "seller identity refund", effective_status=EffectiveStatus.AMENDED),
+        _make_chunk(3, "seller identity refund", effective_status=EffectiveStatus.EXPIRED),
+    ]
+    index = BM25Index()
+    index.fit(chunks)
+
+    found = index.search(
+        "seller identity",
+        top_k=10,
+        metadata_filter=MetadataFilter(effective_status=EffectiveStatus.ACTIVE),
+    )
+
+    statuses = {item.chunk.effective_status for item in found}
+    assert statuses == {EffectiveStatus.ACTIVE, EffectiveStatus.AMENDED}
+
+    embedder = KeywordEmbedder()
+    store = QdrantVectorStore(client=QdrantClient(":memory:"), collection_name="status_filter")
+    store.upsert_chunks(chunks, embedder.embed_documents([chunk.text for chunk in chunks]))
+    dense = store.search_dense(
+        query_vector=embedder.embed_query("seller identity"),
+        top_k=10,
+        metadata_filter=MetadataFilter(effective_status=EffectiveStatus.ACTIVE),
+    )
+    dense_statuses = {item.chunk.effective_status for item in dense}
+    assert dense_statuses == {EffectiveStatus.ACTIVE, EffectiveStatus.AMENDED}
+
+
+def test_precedence_breaks_ties_toward_in_force_text() -> None:
+    amended_decree = _make_chunk(
+        1,
+        "Base decree",
+        source_type=SourceType.DECREE,
+        effective_status=EffectiveStatus.AMENDED,
+    )
+    amending_decree = _make_chunk(
+        2,
+        "Amending decree",
+        source_type=SourceType.DECREE,
+        effective_status=EffectiveStatus.ACTIVE,
+    )
+    expired_law = _make_chunk(
+        3,
+        "Repealed law",
+        source_type=SourceType.LAW,
+        effective_status=EffectiveStatus.EXPIRED,
+    )
+
+    tied = apply_source_precedence(
+        [
+            RetrievedChunk(chunk=expired_law, score=1.0),
+            RetrievedChunk(chunk=amended_decree, score=1.0),
+            RetrievedChunk(chunk=amending_decree, score=1.0),
+        ]
+    )
+    assert [item.chunk.chunk_id for item in tied] == [
+        amending_decree.chunk_id,
+        amended_decree.chunk_id,
+        expired_law.chunk_id,
+    ]
+
+    much_more_relevant = apply_source_precedence(
+        [
+            RetrievedChunk(chunk=expired_law, score=5.0),
+            RetrievedChunk(chunk=amending_decree, score=1.0),
+        ]
+    )
+    assert much_more_relevant[0].chunk.chunk_id == expired_law.chunk_id
 
 
 def test_reciprocal_rank_fusion_combines_dense_and_sparse() -> None:
