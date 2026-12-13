@@ -53,8 +53,16 @@ def format_context_blocks(
 ) -> list[str]:
     blocks: list[str] = []
     for item in retrieved:
-        label = format_citation_label(item.chunk, config)
-        blocks.append(f"{label}\n{item.chunk.text}")
+        chunk = item.chunk
+        label = format_citation_label(chunk, config)
+        meta_parts = [
+            f"type={chunk.source_type.value}",
+            f"status={chunk.effective_status.value}",
+        ]
+        if chunk.effective_date:
+            meta_parts.append(f"effective_date={chunk.effective_date}")
+        header = f"{label} ({', '.join(meta_parts)})"
+        blocks.append(f"{header}\n{chunk.text}")
     return blocks
 
 

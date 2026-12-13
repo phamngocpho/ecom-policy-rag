@@ -30,6 +30,7 @@ def get_vector_store() -> QdrantVectorStore:
     client = QdrantClient(
         url=settings.qdrant_url,
         api_key=settings.qdrant_api_key or None,
+        timeout=60,
     )
     return QdrantVectorStore(
         client=client,

@@ -7,6 +7,7 @@ from ecom_rag.ingestion.metadata import EffectiveStatus, PolicyChunk, SourceType
 from ecom_rag.retrieval.cli import build_parser
 from ecom_rag.retrieval.embedder import (
     GeminiEmbedder,
+    JinaEmbedder,
     SentenceTransformerEmbedder,
     create_embedder,
 )
@@ -253,6 +254,17 @@ def test_create_embedder_factory() -> None:
     assert isinstance(gemini, GeminiEmbedder)
     assert gemini.model_name == "gemini-embedding-001"
     assert gemini.dimension == 768
+
+    jina_settings = Settings(
+        _env_file=None,
+        embedding_provider="jina",
+        jina_api_key="test-jina-key",
+        embedding_output_dim=768,
+    )
+    jina = create_embedder(jina_settings)
+    assert isinstance(jina, JinaEmbedder)
+    assert jina.model_name == "jina-embeddings-v3"
+    assert jina.dimension == 768
 
     bad_settings = Settings(_env_file=None, embedding_provider="unknown")
     with pytest.raises(ValueError):

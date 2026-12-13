@@ -15,12 +15,15 @@ Vietnamese e-commerce policy Q&A chatbot built with a pure-Python hybrid RAG and
 ```text
 configs/
   chunking_rules.json
+  legal_sources.json
   prompts.json
 data/
   raw/
 eval/
   golden_questions.jsonl
   run_eval.py
+scripts/
+  fetch_legal_corpus.py
 src/ecom_rag/
   config.py
   api/
@@ -125,9 +128,21 @@ uv run uvicorn ecom_rag.api.main:app --host 0.0.0.0 --port 8000 --reload
 - Swagger API Docs: `http://localhost:8000/docs`
 - Health check: `http://localhost:8000/health`
 
-## Document Ingestion
+## Document Fetching and Ingestion
 
-Sample Vietnamese policy documents are provided in `data/raw/`. To add your own documents, place `.pdf`, `.docx`, `.txt`, or `.md` files in `data/raw/` along with an optional sidecar metadata file (for example, `decree_52.pdf` and `decree_52.meta.json`):
+### 1. Fetch Real E-Commerce Legal and Platform Policy Corpus
+
+The manifest in `configs/legal_sources.json` defines 15 official Vietnamese e-commerce documents across all four source types (`law`, `decree`, `circular`, `platform_policy`) and both `active` and `expired` statuses (Vietnamese e-commerce decrees/laws/circulars plus Shopee Vietnam platform policies).
+
+Download all documents and sidecar `.meta.json` files into `data/raw/`:
+
+```bash
+uv run python scripts/fetch_legal_corpus.py --clean
+```
+
+Omit `--clean` if you want to keep additional local PDF/DOCX files already placed in `data/raw/`.
+
+To add custom documents manually, place `.pdf`, `.docx`, `.txt`, or `.md` files in `data/raw/` along with an optional sidecar metadata file (for example, `decree_52.pdf` and `decree_52.meta.json`):
 
 ```json
 {
@@ -141,19 +156,49 @@ Sample Vietnamese policy documents are provided in `data/raw/`. To add your own 
 Valid `source_type` values: `law`, `decree`, `circular`, `platform_policy`, `general`.
 Valid `effective_status` values: `active`, `expired`, `draft`, `amended`.
 
-Ingest via CLI:
+### 2. Ingest into Qdrant
+
+Ingest the entire `data/raw/` folder via CLI:
 
 ```bash
 uv run python -m ecom_rag.ingestion.cli --input data/raw
 ```
 
-Ingest via API:
+Ingest a single newly added file via CLI:
+
+```bash
+uv run python -m ecom_rag.ingestion.cli --input data/raw/shopee_chinh_sach_tra_hang_hoan_tien.txt
+```
+
+Ingest via API (`POST /ingest`):
 
 ```bash
 curl -X POST http://localhost:8000/ingest \
   -H "Content-Type: application/json" \
   -d '{"path": "data/raw"}'
 ```
+
+Note: If the FastAPI server is already running when you ingest new documents via CLI, restart `uvicorn` so the in-memory BM25 sparse index reloads the latest chunks from Qdrant.
+
+## Live Demo Sequence
+
+1. Fetch real documents (skip if `data/raw/` is already populated):
+   ```bash
+   uv run python scripts/fetch_legal_corpus.py --clean
+   ```
+2. Index documents into Qdrant (skip if Qdrant already has the indexed collection):
+   ```bash
+   uv run python -m ecom_rag.ingestion.cli --input data/raw
+   ```
+3. Start the FastAPI server:
+   ```bash
+   uv run uvicorn ecom_rag.api.main:app --host 0.0.0.0 --port 8000 --reload
+   ```
+4. Open `http://localhost:8000/` to demonstrate:
+   - Single-turn and multi-turn follow-up Q&A with SSE streaming and exact `[Source: ..., Article X]` citations.
+   - Metadata filtering by `Status` (`active` vs `expired`) and `Source` (`decree`, `law`, `circular`, `platform_policy`).
+   - Out-of-scope abstention (no hallucination) and legal reference disclaimer.
+5. Open `http://localhost:8000/docs` to inspect OpenAPI schemas (`GET /health`, `POST /ingest`, `POST /chat`).
 
 ## Testing Retrieval via CLI
 

@@ -1,12 +1,15 @@
+import logging
 from pathlib import Path
 
 from pydantic import BaseModel
 
 from ecom_rag.ingestion.chunker import LegalDocumentChunker
 from ecom_rag.ingestion.loaders import SUPPORTED_EXTENSIONS, load_document
-from ecom_rag.ingestion.metadata import DocumentMetadata, PolicyChunk, RawDocument
+from ecom_rag.ingestion.metadata import DocumentMetadata, RawDocument
 from ecom_rag.retrieval.embedder import DenseEmbedder
 from ecom_rag.retrieval.vector_store import QdrantVectorStore
+
+logger = logging.getLogger(__name__)
 
 
 class IngestionSummary(BaseModel):
@@ -28,26 +31,38 @@ class IngestionPipeline:
         self.vector_store = vector_store
 
     def ingest_documents(self, documents: list[RawDocument]) -> IngestionSummary:
-        all_chunks: list[PolicyChunk] = []
-        for document in documents:
-            chunks = self.chunker.chunk_document(document)
-            all_chunks.extend(chunks)
+        total_docs = len(documents)
+        total_chunks_created = 0
+        total_chunks_indexed = 0
 
-        if not all_chunks:
-            return IngestionSummary(
-                documents_processed=len(documents),
-                chunks_created=0,
-                chunks_indexed=0,
+        for idx, document in enumerate(documents, start=1):
+            chunks = self.chunker.chunk_document(document)
+            if not chunks:
+                continue
+            logger.info(
+                "[%d/%d] Embedding %d chunks from %s",
+                idx,
+                total_docs,
+                len(chunks),
+                document.metadata.file_path,
+            )
+            total_chunks_created += len(chunks)
+            texts = [chunk.text for chunk in chunks]
+            vectors = self.embedder.embed_documents(texts)
+            indexed = self.vector_store.upsert_chunks(chunks, vectors)
+            total_chunks_indexed += indexed
+            logger.info(
+                "[%d/%d] Indexed %d chunks into Qdrant (%s)",
+                idx,
+                total_docs,
+                indexed,
+                document.metadata.source_type.value,
             )
 
-        texts = [chunk.text for chunk in all_chunks]
-        vectors = self.embedder.embed_documents(texts)
-        indexed_count = self.vector_store.upsert_chunks(all_chunks, vectors)
-
         return IngestionSummary(
-            documents_processed=len(documents),
-            chunks_created=len(all_chunks),
-            chunks_indexed=indexed_count,
+            documents_processed=total_docs,
+            chunks_created=total_chunks_created,
+            chunks_indexed=total_chunks_indexed,
         )
 
     def ingest_file(

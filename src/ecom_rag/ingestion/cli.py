@@ -1,5 +1,6 @@
 import argparse
 import json
+import logging
 from pathlib import Path
 
 from ecom_rag.api.dependencies import build_ingestion_pipeline
@@ -7,6 +8,7 @@ from ecom_rag.config import get_settings
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     parser = argparse.ArgumentParser(description="Ingest policy documents into Qdrant.")
     parser.add_argument(
         "--input",

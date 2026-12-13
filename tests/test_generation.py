@@ -13,6 +13,7 @@ from ecom_rag.generation.citation import (
     append_disclaimer,
     build_citations,
     format_citation_label,
+    format_context_blocks,
 )
 from ecom_rag.generation.llm_client import (
     AnthropicLLMClient,
@@ -117,6 +118,11 @@ def test_citation_formatting_and_disclaimer() -> None:
     with_disclaimer = append_disclaimer("Sample answer.", config.disclaimer)
     assert config.disclaimer in with_disclaimer
     assert append_disclaimer(with_disclaimer, config.disclaimer) == with_disclaimer
+
+    dated_chunk = chunk.model_copy(update={"effective_date": "2022-01-01"})
+    blocks = format_context_blocks([RetrievedChunk(chunk=dated_chunk, score=0.95)], config)
+    assert len(blocks) == 1
+    assert f"{label} (type=decree, status=active, effective_date=2022-01-01)" in blocks[0]
 
 
 def test_create_llm_client_factory() -> None:

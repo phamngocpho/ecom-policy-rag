@@ -1,0 +1,137 @@
+[
+  {
+    "filename": "nghi_dinh_52_2013_nd_cp.txt",
+    "format": "html",
+    "url": "https://hethongphapluat.com/nghi-dinh-52-2013-nd-cp-ve-thuong-mai-dien-tu.html",
+    "source_name": "Ngh\u1ecb \u0111\u1ecbnh 52/2013/N\u0110-CP",
+    "source_type": "decree",
+    "effective_status": "active",
+    "effective_date": "2013-07-01"
+  },
+  {
+    "filename": "nghi_dinh_85_2021_nd_cp.txt",
+    "format": "html",
+    "url": "https://hethongphapluat.com/nghi-dinh-85-2021-nd-cp-sua-doi-nghi-dinh-52-2013-nd-cp-ve-thuong-mai-dien-tu.html",
+    "source_name": "Ngh\u1ecb \u0111\u1ecbnh 85/2021/N\u0110-CP",
+    "source_type": "decree",
+    "effective_status": "active",
+    "effective_date": "2022-01-01"
+  },
+  {
+    "filename": "luat_19_2023_qh15_bvqlntd.pdf",
+    "format": "pdf",
+    "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2023/7/luat19_2023.pdf",
+    "source_name": "Lu\u1eadt B\u1ea3o v\u1ec7 quy\u1ec1n l\u1ee3i ng\u01b0\u1eddi ti\u00eau d\u00f9ng 19/2023/QH15",
+    "source_type": "law",
+    "effective_status": "active",
+    "effective_date": "2024-07-01"
+  },
+  {
+    "filename": "thong_tu_47_2014_tt_bct.txt",
+    "format": "html",
+    "url": "https://hethongphapluat.com/thong-tu-47-2014-tt-bct-ve-quan-ly-website-thuong-mai-dien-tu-do-bo-truong-bo-cong-thuong-ban-hanh.html",
+    "source_name": "Th\u00f4ng t\u01b0 47/2014/TT-BCT",
+    "source_type": "circular",
+    "effective_status": "active",
+    "effective_date": "2015-01-20"
+  },
+  {
+    "filename": "thong_tu_59_2015_tt_bct.txt",
+    "format": "html",
+    "url": "https://hethongphapluat.com/thong-tu-59-2015-tt-bct-quy-dinh-ve-quan-ly-hoat-dong-thuong-mai-dien-tu-qua-ung-dung-tren-thiet-bi-di-dong-do-bo-truong-bo-cong-thuong-ban-hanh.html",
+    "source_name": "Th\u00f4ng t\u01b0 59/2015/TT-BCT",
+    "source_type": "circular",
+    "effective_status": "active",
+    "effective_date": "2016-03-31"
+  },
+  {
+    "filename": "nghi_dinh_98_2020_nd_cp.txt",
+    "format": "html",
+    "url": "https://hethongphapluat.com/nghi-dinh-98-2020-nd-cp-quy-dinh-ve-xu-phat-vi-pham-hanh-chinh-trong-hoat-dong-thuong-mai-san-xuat-buon-ban-hang-gia-hang-cam-va-bao-ve-quyen-loi-nguoi-tieu-dung.html",
+    "source_name": "Ngh\u1ecb \u0111\u1ecbnh 98/2020/N\u0110-CP",
+    "source_type": "decree",
+    "effective_status": "active",
+    "effective_date": "2020-10-15"
+  },
+  {
+    "filename": "nghi_dinh_57_2006_nd_cp_expired.txt",
+    "format": "html",
+    "url": "https://hethongphapluat.com/nghi-dinh-57-2006-nd-cp-ve-thuong-mai-dien-tu.html",
+    "source_name": "Ngh\u1ecb \u0111\u1ecbnh 57/2006/N\u0110-CP",
+    "source_type": "decree",
+    "effective_status": "expired",
+    "effective_date": "2006-07-01"
+  },
+  {
+    "filename": "luat_59_2010_qh12_bvqlntd_expired.txt",
+    "format": "html",
+    "url": "https://hethongphapluat.com/luat-bao-ve-quyen-loi-nguoi-tieu-dung-2010.html",
+    "source_name": "Lu\u1eadt B\u1ea3o v\u1ec7 quy\u1ec1n l\u1ee3i ng\u01b0\u1eddi ti\u00eau d\u00f9ng 59/2010/QH12",
+    "source_type": "law",
+    "effective_status": "expired",
+    "effective_date": "2011-07-01"
+  },
+  {
+    "filename": "shopee_dieu_khoan_dich_vu.txt",
+    "format": "html",
+    "url": "https://help.shopee.vn/portal/4/article/77243",
+    "source_name": "Shopee - \u0110i\u1ec1u kho\u1ea3n d\u1ecbch v\u1ee5",
+    "source_type": "platform_policy",
+    "effective_status": "active",
+    "effective_date": "2024-01-01"
+  },
+  {
+    "filename": "shopee_chinh_sach_bao_mat.txt",
+    "format": "html",
+    "url": "https://help.shopee.vn/portal/4/article/77244",
+    "source_name": "Shopee - Ch\u00ednh s\u00e1ch b\u1ea3o m\u1eadt",
+    "source_type": "platform_policy",
+    "effective_status": "active",
+    "effective_date": "2024-01-01"
+  },
+  {
+    "filename": "shopee_quy_che_hoat_dong.txt",
+    "format": "html",
+    "url": "https://help.shopee.vn/portal/4/article/77245",
+    "source_name": "Shopee - Quy ch\u1ebf ho\u1ea1t \u0111\u1ed9ng s\u00e0n TM\u0110T",
+    "source_type": "platform_policy",
+    "effective_status": "active",
+    "effective_date": "2024-01-01"
+  },
+  {
+    "filename": "shopee_quy_dinh_dang_ban.txt",
+    "format": "html",
+    "url": "https://help.shopee.vn/portal/4/article/77246",
+    "source_name": "Shopee - Quy \u0111\u1ecbnh \u0111\u0103ng b\u00e1n s\u1ea3n ph\u1ea9m",
+    "source_type": "platform_policy",
+    "effective_status": "active",
+    "effective_date": "2024-01-01"
+  },
+  {
+    "filename": "shopee_chinh_sach_hang_cam.txt",
+    "format": "html",
+    "url": "https://help.shopee.vn/portal/4/article/77247",
+    "source_name": "Shopee - Ch\u00ednh s\u00e1ch s\u1ea3n ph\u1ea9m c\u1ea5m v\u00e0 h\u1ea1n ch\u1ebf",
+    "source_type": "platform_policy",
+    "effective_status": "active",
+    "effective_date": "2024-01-01"
+  },
+  {
+    "filename": "shopee_chinh_sach_van_chuyen.txt",
+    "format": "html",
+    "url": "https://help.shopee.vn/portal/4/article/77250",
+    "source_name": "Shopee - Ch\u00ednh s\u00e1ch v\u1eadn chuy\u1ec3n",
+    "source_type": "platform_policy",
+    "effective_status": "active",
+    "effective_date": "2024-01-01"
+  },
+  {
+    "filename": "shopee_chinh_sach_tra_hang_hoan_tien.txt",
+    "format": "html",
+    "url": "https://help.shopee.vn/portal/4/article/77251",
+    "source_name": "Shopee - Ch\u00ednh s\u00e1ch Tr\u1ea3 h\u00e0ng v\u00e0 Ho\u00e0n ti\u1ec1n",
+    "source_type": "platform_policy",
+    "effective_status": "active",
+    "effective_date": "2024-01-01"
+  }
+]
