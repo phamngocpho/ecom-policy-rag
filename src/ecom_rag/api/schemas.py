@@ -59,6 +59,22 @@ class CitationSchema(BaseModel):
     score: float
 
 
+class SourceLineSchema(BaseModel):
+    number: int
+    text: str
+    highlighted: bool
+
+
+class ChunkSourceResponse(BaseModel):
+    source_name: str
+    file_name: str
+    article: str | None = None
+    section: str | None = None
+    start_line: int | None = None
+    end_line: int | None = None
+    lines: list[SourceLineSchema]
+
+
 class TokenUsageSchema(BaseModel):
     prompt_tokens: int
     completion_tokens: int

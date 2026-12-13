@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING, Protocol
 import httpx
 
 from ecom_rag.config import Settings
+from ecom_rag.ingestion.metadata import SourceType
 from ecom_rag.retrieval.hybrid import HybridRetriever
 from ecom_rag.retrieval.precedence import apply_source_precedence
 from ecom_rag.retrieval.vector_store import MetadataFilter, RetrievedChunk
@@ -11,6 +12,25 @@ if TYPE_CHECKING:
     from sentence_transformers import CrossEncoder
 
 JINA_RERANK_URL = "https://api.jina.ai/v1/rerank"
+HIGHER_SOURCE_TYPES = {SourceType.LAW, SourceType.DECREE, SourceType.CIRCULAR}
+
+
+def ensure_higher_norm_included(
+    ranked: list[RetrievedChunk],
+    top_k: int,
+) -> list[RetrievedChunk]:
+    selected = ranked[:top_k]
+    has_platform = any(item.chunk.source_type == SourceType.PLATFORM_POLICY for item in selected)
+    has_higher = any(item.chunk.source_type in HIGHER_SOURCE_TYPES for item in selected)
+    if not has_platform or has_higher:
+        return selected
+    higher = next(
+        (item for item in ranked if item.chunk.source_type in HIGHER_SOURCE_TYPES),
+        None,
+    )
+    if higher is None:
+        return selected
+    return [*selected[:-1], higher]
 
 
 class Reranker(Protocol):
@@ -168,16 +188,64 @@ class RetrievalPipeline:
         top_k: int | None = None,
         use_reranker: bool = True,
     ) -> list[RetrievedChunk]:
-        final_top_k = top_k or self.rerank_top_k
-        candidates = self.hybrid_retriever.retrieve(
-            query=query,
+        return self.retrieve_many(
+            queries=[query],
+            rerank_query=query,
             metadata_filter=metadata_filter,
+            top_k=top_k,
+            use_reranker=use_reranker,
         )
+
+    def retrieve_many(
+        self,
+        queries: list[str],
+        rerank_query: str,
+        metadata_filter: MetadataFilter | None = None,
+        top_k: int | None = None,
+        use_reranker: bool = True,
+    ) -> list[RetrievedChunk]:
+        final_top_k = top_k or self.rerank_top_k
+        filters = [metadata_filter]
+        user_locked_source = metadata_filter is not None and (
+            metadata_filter.source_type is not None or metadata_filter.source_types is not None
+        )
+        if not user_locked_source:
+            filters.append(
+                MetadataFilter(
+                    effective_status=(
+                        metadata_filter.effective_status if metadata_filter is not None else None
+                    ),
+                    source_types=[SourceType.LAW, SourceType.DECREE, SourceType.CIRCULAR],
+                )
+            )
+        candidates: list[RetrievedChunk] = []
+        seen: set[str] = set()
+        for query in queries:
+            if not query.strip():
+                continue
+            for current_filter in filters:
+                for item in self.hybrid_retriever.retrieve(
+                    query=query,
+                    metadata_filter=current_filter,
+                ):
+                    if item.chunk.chunk_id in seen:
+                        continue
+                    seen.add(item.chunk.chunk_id)
+                    candidates.append(item)
         if not candidates:
             return []
 
+        pool_k = max(final_top_k, 8) if not user_locked_source else final_top_k
         if use_reranker and self.reranker is not None:
-            ranked = self.reranker.rerank(query=query, candidates=candidates, top_k=final_top_k)
+            ranked = self.reranker.rerank(
+                query=rerank_query,
+                candidates=candidates,
+                top_k=pool_k,
+            )
         else:
-            ranked = candidates[:final_top_k]
-        return apply_source_precedence(ranked)
+            ranked = candidates[:pool_k]
+        if user_locked_source:
+            kept = ranked[:final_top_k]
+        else:
+            kept = ensure_higher_norm_included(ranked, final_top_k)
+        return apply_source_precedence(kept)

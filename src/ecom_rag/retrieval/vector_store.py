@@ -1,6 +1,7 @@
 from pydantic import BaseModel
 from qdrant_client import QdrantClient
 from qdrant_client.http import models as qdrant_models
+from qdrant_client.http.exceptions import UnexpectedResponse
 
 from ecom_rag.ingestion.metadata import EffectiveStatus, PolicyChunk, SourceType
 
@@ -24,19 +25,30 @@ def _status_condition(status: EffectiveStatus) -> qdrant_models.Condition:
 class MetadataFilter(BaseModel):
     effective_status: EffectiveStatus | None = None
     source_type: SourceType | None = None
+    source_types: list[SourceType] | None = None
 
     def matches(self, chunk: PolicyChunk) -> bool:
         if self.effective_status is not None and not _status_matches(
             self.effective_status, chunk.effective_status
         ):
             return False
+        allowed = self.source_types
+        if allowed:
+            return chunk.source_type in allowed
         return self.source_type is None or chunk.source_type == self.source_type
 
     def to_qdrant_filter(self) -> qdrant_models.Filter | None:
         conditions: list[qdrant_models.Condition] = []
         if self.effective_status is not None:
             conditions.append(_status_condition(self.effective_status))
-        if self.source_type is not None:
+        if self.source_types:
+            conditions.append(
+                qdrant_models.FieldCondition(
+                    key="source_type",
+                    match=qdrant_models.MatchAny(any=[item.value for item in self.source_types]),
+                )
+            )
+        elif self.source_type is not None:
             conditions.append(
                 qdrant_models.FieldCondition(
                     key="source_type",
@@ -73,12 +85,19 @@ class QdrantVectorStore:
                 distance=qdrant_models.Distance.COSINE,
             ),
         )
-        for field_name in ("effective_status", "source_type", "doc_id"):
+        for field_name in ("effective_status", "source_type", "doc_id", "file_path"):
+            self._ensure_keyword_index(field_name)
+
+    def _ensure_keyword_index(self, field_name: str) -> None:
+        try:
             self.client.create_payload_index(
                 collection_name=self.collection_name,
                 field_name=field_name,
                 field_schema=qdrant_models.PayloadSchemaType.KEYWORD,
             )
+        except UnexpectedResponse as exc:
+            if "already exists" not in str(exc).lower():
+                raise
 
     def upsert_chunks(
         self,
@@ -117,6 +136,7 @@ class QdrantVectorStore:
     def delete_by_file_path(self, file_path: str) -> None:
         if not self.client.collection_exists(self.collection_name):
             return
+        self._ensure_keyword_index("file_path")
         self.client.delete(
             collection_name=self.collection_name,
             points_selector=qdrant_models.FilterSelector(
@@ -162,6 +182,22 @@ class QdrantVectorStore:
                 )
             )
         return results
+
+    def get_payload(self, point_id: str) -> dict | None:
+        if not self.client.collection_exists(self.collection_name):
+            return None
+        try:
+            records = self.client.retrieve(
+                collection_name=self.collection_name,
+                ids=[point_id],
+                with_vectors=False,
+                with_payload=True,
+            )
+        except (UnexpectedResponse, ValueError):
+            return None
+        if not records or not records[0].payload:
+            return None
+        return dict(records[0].payload)
 
     def get_point(self, point_id: str) -> tuple[str, list[float], dict] | None:
         if not self.client.collection_exists(self.collection_name):

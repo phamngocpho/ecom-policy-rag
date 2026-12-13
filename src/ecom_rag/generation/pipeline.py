@@ -8,6 +8,7 @@ from ecom_rag.generation.citation import (
     Citation,
     append_disclaimer,
     build_citations,
+    clean_answer,
     filter_used_citations,
     format_context_blocks,
 )
@@ -62,6 +63,25 @@ class RAGChatPipeline:
         self.min_rerank_score = min_rerank_score
         self.max_history_messages = max_history_messages
         self.max_history_assistant_chars = max_history_assistant_chars
+
+    def _retrieve(
+        self,
+        query: str,
+        search_query: str,
+        metadata_filter: MetadataFilter | None,
+        top_k: int | None,
+    ) -> list[RetrievedChunk]:
+        queries = [query]
+        if search_query.strip() and search_query.strip() != query.strip():
+            queries.append(search_query)
+        return self._filter_by_score(
+            self.retrieval_pipeline.retrieve_many(
+                queries=queries,
+                rerank_query=query,
+                metadata_filter=metadata_filter,
+                top_k=top_k,
+            )
+        )
 
     def _filter_by_score(self, chunks: list[RetrievedChunk]) -> list[RetrievedChunk]:
         if self.min_rerank_score is None:
@@ -120,13 +140,7 @@ class RAGChatPipeline:
         compacted_history = self._prepare_history(history)
         search_query, rewrite_usage = self._resolve_search_query(query, compacted_history)
 
-        retrieved = self._filter_by_score(
-            self.retrieval_pipeline.retrieve(
-                query=search_query,
-                metadata_filter=metadata_filter,
-                top_k=top_k,
-            )
-        )
+        retrieved = self._retrieve(query, search_query, metadata_filter, top_k)
         if not retrieved:
             self._log_usage("json", rewrite_usage, 0)
             return ChatResponseData(
@@ -148,9 +162,11 @@ class RAGChatPipeline:
             self.prompt_config,
             history=compacted_history,
         )
-        raw_answer = self.llm_client.generate(
-            system_prompt=self.prompt_config.system_prompt,
-            user_prompt=user_prompt,
+        raw_answer = clean_answer(
+            self.llm_client.generate(
+                system_prompt=self.prompt_config.system_prompt,
+                user_prompt=user_prompt,
+            )
         )
         total_usage = _merge_usage(rewrite_usage, self.llm_client.last_usage)
         self._log_usage("json", total_usage, len(retrieved))
@@ -179,13 +195,7 @@ class RAGChatPipeline:
         compacted_history = self._prepare_history(history)
         search_query, rewrite_usage = self._resolve_search_query(query, compacted_history)
 
-        retrieved = self._filter_by_score(
-            self.retrieval_pipeline.retrieve(
-                query=search_query,
-                metadata_filter=metadata_filter,
-                top_k=top_k,
-            )
-        )
+        retrieved = self._retrieve(query, search_query, metadata_filter, top_k)
         if not retrieved:
             self._log_usage("stream", rewrite_usage, 0)
             fallback = append_disclaimer(
@@ -209,12 +219,25 @@ class RAGChatPipeline:
         )
 
         collected_parts: list[str] = []
+        pending = ""
         for token in self.llm_client.stream(
             system_prompt=self.prompt_config.system_prompt,
             user_prompt=user_prompt,
         ):
-            collected_parts.append(token)
-            yield {"event": "token", "data": {"text": token}}
+            pending += token
+            while "\n" in pending:
+                line, pending = pending.split("\n", 1)
+                cleaned_line = clean_answer(line)
+                if not cleaned_line and line.strip():
+                    continue
+                piece = f"{cleaned_line}\n"
+                collected_parts.append(piece)
+                yield {"event": "token", "data": {"text": piece}}
+        if pending:
+            tail = clean_answer(pending)
+            if tail:
+                collected_parts.append(tail)
+                yield {"event": "token", "data": {"text": tail}}
 
         total_usage = _merge_usage(rewrite_usage, self.llm_client.last_usage)
         self._log_usage("stream", total_usage, len(retrieved))

@@ -124,7 +124,8 @@ def test_citation_formatting_and_disclaimer() -> None:
     dated_chunk = chunk.model_copy(update={"effective_date": "2022-01-01"})
     blocks = format_context_blocks([RetrievedChunk(chunk=dated_chunk, score=0.95)], config)
     assert len(blocks) == 1
-    assert f"{label} (type=decree, status=active, effective_date=2022-01-01)" in blocks[0]
+    assert blocks[0].startswith(label)
+    assert "rank: type=decree, status=active, effective_date=2022-01-01" in blocks[0]
 
     amended = chunk.model_copy(
         update={

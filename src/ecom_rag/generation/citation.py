@@ -71,9 +71,21 @@ def format_context_blocks(
             meta_parts.append(f"amended_by={chunk.amended_by}")
         if chunk.section:
             meta_parts.append(f"section={chunk.section}")
-        header = f"{label} ({', '.join(meta_parts)})"
-        blocks.append(f"{header}\n{chunk.text}")
+        blocks.append(f"{label}\nrank: {', '.join(meta_parts)}\n{chunk.text}")
     return blocks
+
+
+_METADATA_PAREN = re.compile(r"[ \t]*\([^()\n]*\btype=[^()\n]*\)")
+
+
+def clean_answer(text: str) -> str:
+    kept: list[str] = []
+    for line in text.split("\n"):
+        if line.strip().startswith("rank:"):
+            continue
+        kept.append(_METADATA_PAREN.sub("", line))
+    cleaned = "\n".join(kept)
+    return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
 
 
 def filter_used_citations(answer: str, citations: list[Citation]) -> list[Citation]:

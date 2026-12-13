@@ -18,6 +18,7 @@ from ecom_rag.retrieval.reranker import (
     JinaReranker,
     RetrievalPipeline,
     create_reranker,
+    ensure_higher_norm_included,
 )
 from ecom_rag.retrieval.vector_store import MetadataFilter, QdrantVectorStore, RetrievedChunk
 
@@ -193,6 +194,21 @@ def test_precedence_breaks_ties_toward_in_force_text() -> None:
         ]
     )
     assert much_more_relevant[0].chunk.chunk_id == expired_law.chunk_id
+
+
+def test_platform_results_keep_one_higher_legal_chunk() -> None:
+    platform = [
+        RetrievedChunk(chunk=_make_chunk(index, f"Shopee rule {index}"), score=10 - index)
+        for index in range(1, 6)
+    ]
+    decree = RetrievedChunk(
+        chunk=_make_chunk(9, "Decree return window", source_type=SourceType.DECREE),
+        score=1,
+    )
+    kept = ensure_higher_norm_included([*platform, decree], top_k=5)
+    assert len(kept) == 5
+    assert any(item.chunk.source_type == SourceType.DECREE for item in kept)
+    assert kept[-1].chunk.chunk_id == decree.chunk.chunk_id
 
 
 def test_reciprocal_rank_fusion_combines_dense_and_sparse() -> None:

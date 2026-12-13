@@ -6,17 +6,20 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 
-from ecom_rag.api.dependencies import get_chat_pipeline, get_ingestion_pipeline
+from ecom_rag.api.dependencies import get_chat_pipeline, get_ingestion_pipeline, get_vector_store
 from ecom_rag.api.schemas import (
     ChatRequest,
     ChatResponse,
+    ChunkSourceResponse,
     CitationSchema,
     HealthResponse,
     IngestRequest,
     IngestResponse,
+    SourceLineSchema,
     TokenUsageSchema,
 )
 from ecom_rag.config import Settings, get_settings
+from ecom_rag.generation.excerpt import find_highlighted_span
 from ecom_rag.generation.pipeline import RAGChatPipeline
 from ecom_rag.generation.prompts import ChatMessage
 from ecom_rag.ingestion.metadata import (
@@ -26,7 +29,7 @@ from ecom_rag.ingestion.metadata import (
     build_doc_id,
 )
 from ecom_rag.ingestion.pipeline import IngestionPipeline
-from ecom_rag.retrieval.vector_store import MetadataFilter
+from ecom_rag.retrieval.vector_store import MetadataFilter, QdrantVectorStore
 
 router = APIRouter()
 STATIC_INDEX_PATH = Path(__file__).resolve().parent / "static" / "index.html"
@@ -93,6 +96,55 @@ def ingest_documents(
         chunks_created=summary.chunks_created,
         chunks_indexed=summary.chunks_indexed,
         failed_files=summary.failed_files,
+    )
+
+
+def _source_file(file_path: str, raw_dir: Path) -> Path:
+    raw_root = raw_dir.resolve()
+    candidate = Path(file_path)
+    resolved = candidate.resolve() if candidate.is_absolute() else (Path.cwd() / candidate).resolve()
+    try:
+        resolved.relative_to(raw_root)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Source file not found") from exc
+    if not resolved.is_file():
+        raise HTTPException(status_code=404, detail="Source file not found")
+    return resolved
+
+
+@router.get("/chunks/{chunk_id}", response_model=ChunkSourceResponse)
+def chunk_source(
+    chunk_id: str,
+    settings: Annotated[Settings, Depends(get_settings)],
+    vector_store: Annotated[QdrantVectorStore, Depends(get_vector_store)],
+) -> ChunkSourceResponse:
+    payload = vector_store.get_payload(chunk_id)
+    if payload is None:
+        raise HTTPException(status_code=404, detail="Chunk not found")
+
+    file_path = str(payload.get("file_path") or "")
+    excerpt = str(payload.get("text") or "")
+    source = _source_file(file_path, settings.data_raw_dir)
+    document = source.read_text(encoding="utf-8")
+    span = find_highlighted_span(document, excerpt)
+    start_line = span[0] if span else None
+    end_line = span[1] if span else None
+    lines = [
+        SourceLineSchema(
+            number=number,
+            text=text,
+            highlighted=start_line is not None and end_line is not None and start_line <= number <= end_line,
+        )
+        for number, text in enumerate(document.splitlines(), start=1)
+    ]
+    return ChunkSourceResponse(
+        source_name=str(payload.get("source_name") or source.name),
+        file_name=source.name,
+        article=payload.get("article"),
+        section=payload.get("section"),
+        start_line=start_line,
+        end_line=end_line,
+        lines=lines,
     )
 
 
