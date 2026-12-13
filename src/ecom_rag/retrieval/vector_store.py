@@ -114,6 +114,24 @@ class QdrantVectorStore:
 
         return total_upserted
 
+    def delete_by_file_path(self, file_path: str) -> None:
+        if not self.client.collection_exists(self.collection_name):
+            return
+        self.client.delete(
+            collection_name=self.collection_name,
+            points_selector=qdrant_models.FilterSelector(
+                filter=qdrant_models.Filter(
+                    must=[
+                        qdrant_models.FieldCondition(
+                            key="file_path",
+                            match=qdrant_models.MatchValue(value=file_path),
+                        )
+                    ]
+                )
+            ),
+            wait=True,
+        )
+
     def search_dense(
         self,
         query_vector: list[float],

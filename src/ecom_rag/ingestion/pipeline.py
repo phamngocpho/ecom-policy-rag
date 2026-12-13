@@ -30,12 +30,18 @@ class IngestionPipeline:
         self.embedder = embedder
         self.vector_store = vector_store
 
-    def ingest_documents(self, documents: list[RawDocument]) -> IngestionSummary:
+    def ingest_documents(
+        self,
+        documents: list[RawDocument],
+        replace: bool = False,
+    ) -> IngestionSummary:
         total_docs = len(documents)
         total_chunks_created = 0
         total_chunks_indexed = 0
 
         for idx, document in enumerate(documents, start=1):
+            if replace:
+                self.vector_store.delete_by_file_path(document.metadata.file_path)
             chunks = self.chunker.chunk_document(document)
             if not chunks:
                 continue
@@ -69,11 +75,12 @@ class IngestionPipeline:
         self,
         file_path: Path,
         metadata: DocumentMetadata | None = None,
+        replace: bool = False,
     ) -> IngestionSummary:
         document = load_document(file_path, metadata=metadata)
-        return self.ingest_documents([document])
+        return self.ingest_documents([document], replace=replace)
 
-    def ingest_directory(self, directory: Path) -> IngestionSummary:
+    def ingest_directory(self, directory: Path, replace: bool = False) -> IngestionSummary:
         if not directory.exists():
             raise FileNotFoundError(f"Directory not found: {directory}")
 
@@ -94,6 +101,6 @@ class IngestionPipeline:
             except (OSError, ValueError, RuntimeError):
                 failed_files.append(file_path.as_posix())
 
-        summary = self.ingest_documents(documents)
+        summary = self.ingest_documents(documents, replace=replace)
         summary.failed_files = failed_files
         return summary

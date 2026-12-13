@@ -82,6 +82,29 @@ def test_ingestion_pipeline_indexes_into_qdrant_idempotently(tmp_path: Path) -> 
     assert store.count_points() == 2
 
 
+def test_replace_drops_chunks_removed_by_a_shorter_edit(tmp_path: Path) -> None:
+    policy_path = tmp_path / "return_policy.txt"
+    policy_path.write_text(
+        "Article 1. Returns\nBuyers may return goods within 15 days.\n"
+        "Article 2. Shipping\nSellers ship within 3 days.",
+        encoding="utf-8",
+    )
+    pipeline, store = _build_test_pipeline()
+    pipeline.ingest_file(policy_path)
+    assert store.count_points() == 2
+
+    policy_path.write_text(
+        "Article 1. Returns\nBuyers may return goods within 3 days.",
+        encoding="utf-8",
+    )
+    pipeline.ingest_file(policy_path, replace=True)
+
+    stored = store.get_all_chunks()
+    assert len(stored) == 1
+    assert "3 days" in stored[0].text
+    assert "15 days" not in stored[0].text
+
+
 def test_ingest_endpoint_with_fake_pipeline(tmp_path: Path) -> None:
     sample_file = tmp_path / "sample.txt"
     sample_file.write_text("Article 1. Shipping\nOrders ship within 48 hours.", encoding="utf-8")

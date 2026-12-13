@@ -1,0 +1,28 @@
+Clean dữ liệu và cào lại
+
+uv run python scripts/fetch_legal_corpus.py --clean
+
+Embedding và nạp vào Qdrant
+
+uv run python -m ecom_rag.ingestion.cli --input data/raw
+
+Chạy demo
+
+uv run uvicorn ecom_rag.api.main:app --host 0.0.0.0 --port 8000 --reload
+
+Sửa một hoặc vài file rồi embedding lại đúng những file đó
+
+Sửa file .txt trong data/raw. Không chạy fetch --clean, lệnh đó tải lại bản gốc và mất chỗ vừa sửa.
+--replace xóa đoạn cũ của đúng các file này rồi embedding và nạp lại.
+
+Một file:
+
+uv run python -m ecom_rag.ingestion.cli --replace data/raw/shopee_chinh_sach_tra_hang_hoan_tien.txt
+
+Vài file, viết tiếp đường dẫn:
+
+uv run python -m ecom_rag.ingestion.cli --replace data/raw/shopee_chinh_sach_tra_hang_hoan_tien.txt data/raw/nghi_dinh_52_2013_nd_cp.txt
+
+Nếu uvicorn đang chạy thì tắt và chạy lại, để BM25 trong bộ nhớ đọc đoạn mới.
+
+uv run uvicorn ecom_rag.api.main:app --host 0.0.0.0 --port 8000 --reload
