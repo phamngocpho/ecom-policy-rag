@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Demo</title>
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: #fff;
+      color: #111;
+      font: 16px/1.6 system-ui, sans-serif;
+    }
+
+    main {
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 48px 20px 80px;
+    }
+
+    h1 {
+      margin: 0 0 28px;
+      font-size: 22px;
+      font-weight: 600;
+    }
+
+    h2 {
+      margin: 36px 0 10px;
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    p, li { margin: 0 0 10px; }
+
+    ol { margin: 0 0 12px; padding-left: 20px; }
+
+    a { color: inherit; }
+
+    pre {
+      margin: 0 0 14px;
+      padding: 10px 12px;
+      overflow-x: auto;
+      background: #f6f6f6;
+      border-radius: 6px;
+      font: 13px/1.45 ui-monospace, Consolas, monospace;
+      white-space: pre-wrap;
+    }
+
+    code {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.92em;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Demo</h1>
+
+    <h2>Chạy từ đầu</h2>
+    <p>Xóa file cũ trong <code>data/raw</code> rồi tải lại 15 văn bản cùng file <code>.meta.json</code>.</p>
+    <pre>uv run python scripts/fetch_legal_corpus.py --clean</pre>
+    <p>Chia đoạn, gọi Jina tạo embedding, nạp vào collection <code>ecom_policies</code>.</p>
+    <pre>uv run python -m ecom_rag.ingestion.cli --input data/raw</pre>
+    <p>Mở chat tại <a href="http://localhost:8000/">http://localhost:8000/</a>.</p>
+    <pre>uv run uvicorn ecom_rag.api.main:app --host 0.0.0.0 --port 8000 --reload</pre>
+
+    <h2>Sửa một hoặc vài file rồi nạp lại</h2>
+    <p>Sửa file <code>.txt</code> trong <code>data/raw</code>. Không chạy <code>fetch --clean</code>, lệnh đó tải lại bản gốc và mất chỗ vừa sửa. <code>--replace</code> xóa đoạn cũ của đúng các file này rồi embedding và nạp lại.</p>
+    <p>Một file:</p>
+    <pre>uv run python -m ecom_rag.ingestion.cli --replace data/raw/shopee_chinh_sach_tra_hang_hoan_tien.txt</pre>
+    <p>Vài file, viết tiếp đường dẫn:</p>
+    <pre>uv run python -m ecom_rag.ingestion.cli --replace data/raw/shopee_chinh_sach_tra_hang_hoan_tien.txt data/raw/nghi_dinh_52_2013_nd_cp.txt</pre>
+    <p>Nếu uvicorn đang chạy thì nhấn Ctrl+C, rồi chạy lại để BM25 trong bộ nhớ đọc đoạn mới.</p>
+    <pre>uv run uvicorn ecom_rag.api.main:app --host 0.0.0.0 --port 8000 --reload</pre>
+
+    <h2>Xem một điểm trên Qdrant</h2>
+    <p><code>--point</code> nhận chunk id. Lệnh in id, số chiều vector, 4 số đầu và payload.</p>
+    <pre>uv run python -m ecom_rag.retrieval.cli --point 14fb6dde-c65c-541a-b0fe-8d048906d3dc</pre>
+    <p><code>--full-vector</code> in thêm đủ 768 số. Không có cờ này thì chỉ có <code>vector_head</code>.</p>
+    <pre>uv run python -m ecom_rag.retrieval.cli --point 14fb6dde-c65c-541a-b0fe-8d048906d3dc --full-vector</pre>
+
+    <h2>Câu hỏi</h2>
+    <p>Status để <code>active</code>. Source để All. Hỏi nối tiếp, không bấm Clear.</p>
+    <ol>
+      <li>Sàn thương mại điện tử phải yêu cầu người bán cung cấp những thông tin gì khi đăng ký?</li>
+      <li>Thế người bán nước ngoài thì có thêm yêu cầu gì?</li>
+      <li>Nếu phát hiện người đó bán hàng giả thì sàn phải gỡ thông tin trong bao lâu?</li>
+    </ol>
+    <p>Câu 3 đụng xung đột sẵn. Nghị định 52, Điều 36, khoản 8 chỉ nói xử lý kịp thời. Nghị định 85 sửa khoản đó thành gỡ trong 24 giờ. Câu trả lời nên lấy 24 giờ theo Nghị định 85, và nói khoản cũ của Nghị định 52 đã bị sửa. Mỗi ý một trích dẫn.</p>
+    <p>Câu ngoài phạm vi:</p>
+    <p>Thủ tục xin cấp giấy phép lái xe hạng C ở Nhật Bản cần những giấy tờ gì?</p>
+
+    <h2>Sửa một file để tạo xung đột</h2>
+    <p>Sửa <code>data/raw/nghi_dinh_52_2013_nd_cp.txt</code>. Không sửa file <code>.meta.json</code>. Không chạy <code>fetch --clean</code>.</p>
+    <p>Khoản 8 Điều 36 hiện là:</p>
+    <pre>8. Có biện pháp xử lý kịp thời khi phát hiện hoặc nhận được phản ánh về hành vi kinh doanh vi phạm pháp luật trên sàn giao dịch thương mại điện tử.</pre>
+    <p>Sửa thành:</p>
+    <pre>8. Gỡ bỏ thông tin về hàng hóa vi phạm pháp luật trong vòng 7 ngày kể từ khi nhận được phản ánh.</pre>
+    <p>Nghị định 85 vẫn quy định 24 giờ và đang <code>active</code>. Nghị định 52 là <code>amended</code>.</p>
+    <pre>uv run python -m ecom_rag.ingestion.cli --replace data/raw/nghi_dinh_52_2013_nd_cp.txt</pre>
+    <p>Ctrl+C rồi chạy lại server:</p>
+    <pre>uv run uvicorn ecom_rag.api.main:app --host 0.0.0.0 --port 8000 --reload</pre>
+    <p>Hỏi: Sàn thương mại điện tử phải gỡ thông tin hàng giả trong bao lâu?</p>
+    <p>Câu trả lời nên nêu cả 7 ngày của Nghị định 52 và 24 giờ của Nghị định 85, rồi ưu tiên 24 giờ.</p>
+  </main>
+</body>
+</html>

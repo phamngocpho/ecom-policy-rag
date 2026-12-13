@@ -312,6 +312,13 @@ def test_retrieval_cli_parser() -> None:
     assert args.top_k == 5
     assert args.no_rerank is True
 
+    point_args = parser.parse_args(
+        ["--point", "14fb6dde-c65c-541a-b0fe-8d048906d3dc", "--full-vector"]
+    )
+    assert point_args.point == "14fb6dde-c65c-541a-b0fe-8d048906d3dc"
+    assert point_args.full_vector is True
+    assert point_args.query is None
+
 
 def test_create_embedder_factory() -> None:
     st_settings = Settings(_env_file=None, embedding_provider="sentence_transformers")

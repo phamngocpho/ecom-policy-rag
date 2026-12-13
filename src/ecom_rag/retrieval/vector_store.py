@@ -163,6 +163,23 @@ class QdrantVectorStore:
             )
         return results
 
+    def get_point(self, point_id: str) -> tuple[str, list[float], dict] | None:
+        if not self.client.collection_exists(self.collection_name):
+            return None
+        records = self.client.retrieve(
+            collection_name=self.collection_name,
+            ids=[point_id],
+            with_vectors=True,
+            with_payload=True,
+        )
+        if not records:
+            return None
+        record = records[0]
+        vector = record.vector
+        if not isinstance(vector, list):
+            return None
+        return str(record.id), [float(value) for value in vector], dict(record.payload or {})
+
     def count_points(self) -> int:
         if not self.client.collection_exists(self.collection_name):
             return 0

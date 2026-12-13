@@ -1,7 +1,8 @@
 import argparse
 import json
+import sys
 
-from ecom_rag.api.dependencies import build_retrieval_pipeline
+from ecom_rag.api.dependencies import build_retrieval_pipeline, get_vector_store
 from ecom_rag.config import get_settings
 from ecom_rag.ingestion.metadata import EffectiveStatus, SourceType
 from ecom_rag.retrieval.vector_store import MetadataFilter
@@ -9,7 +10,18 @@ from ecom_rag.retrieval.vector_store import MetadataFilter
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Query indexed e-commerce policies.")
-    parser.add_argument("--query", type=str, required=True, help="Search query text.")
+    parser.add_argument("--query", type=str, default=None, help="Search query text.")
+    parser.add_argument(
+        "--point",
+        type=str,
+        default=None,
+        help="Print one stored Qdrant point by chunk id instead of searching.",
+    )
+    parser.add_argument(
+        "--full-vector",
+        action="store_true",
+        help="With --point, include all vector values. The default prints only the first 4.",
+    )
     parser.add_argument(
         "--top-k",
         type=int,
@@ -38,8 +50,43 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def format_stored_point(
+    point_id: str,
+    vector: list[float],
+    payload: dict,
+    full_vector: bool,
+) -> dict:
+    stored = {
+        "id": point_id,
+        "vector_dim": len(vector),
+        "vector_head": [round(value, 4) for value in vector[:4]],
+        "payload": payload,
+    }
+    if full_vector:
+        stored["vector"] = vector
+    return stored
+
+
 def main() -> None:
     args = build_parser().parse_args()
+    if args.point:
+        found = get_vector_store().get_point(args.point)
+        if found is None:
+            print(f"Point not found: {args.point}", file=sys.stderr)
+            raise SystemExit(1)
+        point_id, vector, payload = found
+        print(
+            json.dumps(
+                format_stored_point(point_id, vector, payload, args.full_vector),
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return
+
+    if not args.query:
+        build_parser().error("provide --query to search, or --point to print one stored chunk")
+
     settings = get_settings()
     pipeline = build_retrieval_pipeline(settings)
 
