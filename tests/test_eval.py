@@ -14,8 +14,13 @@ from eval.run_eval import (
     ExpectedSource,
     GoldenQuestion,
     build_ragas_samples,
+    compute_hit_at_k,
     compute_recall_at_k,
+    compute_reciprocal_rank,
+    format_ablation_table,
     load_golden_questions,
+    matches_expected_source,
+    run_ablation_comparison,
     run_evaluation,
 )
 
@@ -47,17 +52,22 @@ def test_golden_dataset_has_20_valid_questions() -> None:
     ids = [q.id for q in questions]
     assert len(set(ids)) == 20
     assert any(q.expect_no_context for q in questions)
-    assert any(not q.expect_no_context and len(q.expected_sources) > 0 for q in questions)
+    assert any(
+        any(src.section is not None for src in q.expected_sources) for q in questions
+    )
+    assert any(
+        any(src.article is not None for src in q.expected_sources) for q in questions
+    )
 
 
-def test_compute_recall_at_k() -> None:
+def test_compute_recall_hit_and_mrr() -> None:
     chunks = [
         PolicyChunk(
             chunk_id="c1",
             doc_id="d1",
             source_name="Decree 52/2013/ND-CP",
             source_type=SourceType.DECREE,
-            effective_status=EffectiveStatus.ACTIVE,
+            effective_status=EffectiveStatus.AMENDED,
             file_path="data/raw/decree_52.pdf",
             article="36",
             chunk_index=0,
@@ -66,22 +76,29 @@ def test_compute_recall_at_k() -> None:
         PolicyChunk(
             chunk_id="c2",
             doc_id="d2",
-            source_name="Return Policy",
+            source_name="Shopee - Return Policy",
             source_type=SourceType.PLATFORM_POLICY,
             effective_status=EffectiveStatus.ACTIVE,
-            file_path="data/raw/return.pdf",
-            article="3",
+            file_path="data/raw/return.txt",
+            section="3.1",
             chunk_index=0,
-            text="Seven day return policy.",
+            text="Fifteen day return policy.",
         ),
     ]
     expected = [
         ExpectedSource(source_name="Decree 52/2013/ND-CP", article="36"),
-        ExpectedSource(source_name="Return Policy", article="3"),
+        ExpectedSource(source_name="Shopee - Return Policy", section="3"),
     ]
+
+    assert matches_expected_source(chunks[1], ExpectedSource(source_name="Shopee", section="3"))
+    assert matches_expected_source(chunks[1], ExpectedSource(source_name="Shopee", section="3.1"))
+    assert not matches_expected_source(chunks[1], ExpectedSource(source_name="Shopee", section="4"))
 
     assert compute_recall_at_k(chunks, expected, k=1) == 0.5
     assert compute_recall_at_k(chunks, expected, k=2) == 1.0
+    assert compute_hit_at_k(chunks, [expected[1]], k=1) == 0.0
+    assert compute_hit_at_k(chunks, [expected[1]], k=2) == 1.0
+    assert compute_reciprocal_rank(chunks, [expected[1]]) == 0.5
     assert compute_recall_at_k(chunks, [], k=5) is None
 
 
@@ -141,10 +158,25 @@ def test_run_evaluation_and_ragas_samples() -> None:
     assert report.total_questions == 2
     assert report.recall_at_k[1] == 1.0
     assert report.recall_at_k[5] == 1.0
+    assert report.hit_at_k[1] == 1.0
+    assert report.mrr == 1.0
     assert report.abstention_accuracy == 1.0
     assert report.faithfulness is None
 
-    samples = build_ragas_samples(report.results)
+    disclaimer = chat_pipeline.prompt_config.disclaimer
+    samples = build_ragas_samples(report.results, disclaimer=disclaimer)
     assert len(samples) == 1
     assert samples[0]["user_input"] == questions[0].question
+    assert disclaimer not in samples[0]["response"]
     assert len(samples[0]["retrieved_contexts"]) == 1
+
+    benchmarks = run_ablation_comparison(questions, chat_pipeline, k_values=[1, 5])
+    assert [b.method for b in benchmarks] == [
+        "bm25_only",
+        "dense_only",
+        "hybrid_rrf",
+        "hybrid_rrf_rerank",
+    ]
+    assert benchmarks[0].mrr == 1.0
+    table = format_ablation_table(benchmarks, [1, 5])
+    assert "hybrid_rrf_rerank" in table
